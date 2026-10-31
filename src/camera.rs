@@ -9,7 +9,7 @@ impl Default for Camera {
     fn default() -> Self {
         Camera {
             offset: Vec2::ZERO,
-            scale: 1.0,
+            scale: 10.0,
         }
     }
 }

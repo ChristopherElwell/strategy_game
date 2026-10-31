@@ -14,14 +14,23 @@ impl Tile {
         Self::ALL[rand::gen_range(0, Self::ALL.len())]
     }
 
-    pub fn color(self) -> Color {
-        match self {
-            Tile::Ocean => BLUE,
-            Tile::Desert => YELLOW,
-            Tile::Plains => GREEN,
-            Tile::Forest => GREEN,
-        }
+pub fn colour(self) -> Color {
+    match self {
+        Tile::Ocean => Color::from_hex(0x3a7ca5),  // calm blue
+        Tile::Desert => Color::from_hex(0xe8cf8a), // warm sand
+        Tile::Plains => Color::from_hex(0x9cc96b), // light meadow green
+        Tile::Forest => Color::from_hex(0x2f7d46), // deep green
     }
+}
+
+pub fn border_colour(self) -> Color {
+    match self {
+        Tile::Ocean => Color::from_hex(0x2b5f84),
+        Tile::Desert => Color::from_hex(0xc4a95f),
+        Tile::Plains => Color::from_hex(0x74a24a),
+        Tile::Forest => Color::from_hex(0x1f5a31),
+    }
+}
 }
 
 pub struct World {
