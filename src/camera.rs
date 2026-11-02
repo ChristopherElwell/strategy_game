@@ -94,6 +94,10 @@ impl HexCamera {
         });
     }
 
+    pub fn cursor_pos(&self) -> Vec2{
+        self.to_world.transform_point2(Vec2::from(mouse_position()))
+    }
+
     pub fn to_world(self) -> Affine2 {
         self.to_world
     }
