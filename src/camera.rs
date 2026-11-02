@@ -54,7 +54,7 @@ impl HexCamera {
         let (w, h) = (screen_width(), screen_height());
         let center = vec2(w, h) / 2.0;
 
-        if is_mouse_button_down(MouseButton::Left) {
+        if is_mouse_button_down(MouseButton::Right) {
             let delta = mouse_delta_position();
             self.offset -= Affine2::from_angle(-self.rotation).transform_vector2(delta * center);
         }
@@ -69,10 +69,10 @@ impl HexCamera {
             self.offset = center_to_mouse - (center_to_mouse - self.offset) * ratio;
         }
 
-        if is_key_down(KeyCode::Left) {
+        if is_key_down(KeyCode::Left) || is_key_down(KeyCode::A) {
             self.rotation += 0.05;
         }
-        if is_key_down(KeyCode::Right) {
+        if is_key_down(KeyCode::Right) || is_key_down(KeyCode::D){
             self.rotation -= 0.05;
         }
 
@@ -96,13 +96,5 @@ impl HexCamera {
 
     pub fn cursor_pos(&self) -> Vec2{
         self.to_world.transform_point2(Vec2::from(mouse_position()))
-    }
-
-    pub fn to_world(self) -> Affine2 {
-        self.to_world
-    }
-
-    pub fn to_screen(self) -> Affine2 {
-        self.to_screen
     }
 }
