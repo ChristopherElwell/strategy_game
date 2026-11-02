@@ -10,14 +10,8 @@ pub enum Tile {
 }
 
 impl Tile {
-    const ALL: [Tile; 4] = [Tile::Ocean, Tile::Desert, Tile::Forest, Tile::Plains];
-
     pub const HEX_W: f32 = 1.732_050_8; // sqrt(3)
     pub const ROW_H: f32 = 1.5;
-
-    fn random() -> Tile {
-        Self::ALL[rand::gen_range(0, Self::ALL.len())]
-    }
 
     pub fn colour(self) -> Color {
         match self {
@@ -25,15 +19,6 @@ impl Tile {
             Tile::Desert => Color::from_hex(0xe8cf8a), // warm sand
             Tile::Plains => Color::from_hex(0x9cc96b), // light meadow green
             Tile::Forest => Color::from_hex(0x2f7d46), // deep green
-        }
-    }
-
-    pub fn border_colour(self) -> Color {
-        match self {
-            Tile::Ocean => Color::from_hex(0x2b5f84),
-            Tile::Desert => Color::from_hex(0xc4a95f),
-            Tile::Plains => Color::from_hex(0x74a24a),
-            Tile::Forest => Color::from_hex(0x1f5a31),
         }
     }
 }

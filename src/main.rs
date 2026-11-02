@@ -1,39 +1,10 @@
 use egui_macroquad::egui;
 use macroquad::prelude::*;
-use macroquad::ui::{Id, Ui, hash, root_ui, widgets};
-use std::ops::Range;
-
-use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 
 mod camera;
 mod world;
 use camera::HexCamera;
 use world::{Tile, World};
-
-fn slider_f64(ui: &mut Ui, id: Id, label: &str, range: Range<f32>, v: &mut f64) -> bool {
-    let before = *v as f32;
-    let mut t = before;
-    ui.slider(id, label, range, &mut t);
-    if t != before {
-        *v = t as f64;
-        true
-    } else {
-        false
-    }
-}
-
-fn slider_usize(ui: &mut Ui, id: Id, label: &str, range: Range<f32>, v: &mut usize) -> bool {
-    let before = *v as f32;
-    let mut t = before;
-    ui.slider(id, label, range, &mut t);
-    let new = t.round() as usize;
-    if new != *v {
-        *v = new;
-        true
-    } else {
-        false
-    }
-}
 
 struct Game {
     world: World,
@@ -94,11 +65,6 @@ impl Game {
         let shift = if h % 2 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
         let w = ((cursor.x - shift) / Tile::HEX_W).round() as usize;
         self.cursor_tile = h * self.world.width + w;
-        println!(
-            "e: {:.2}, m: {:.2}",
-            self.world.elevation(w, h),
-            self.world.moisture(w, h)
-        );
     }
 
     fn render_debug_menu(&mut self) {
