@@ -2,58 +2,31 @@ use egui_macroquad::egui;
 use macroquad::prelude::*;
 
 mod camera;
+mod pos;
 mod world;
 use camera::HexCamera;
-use world::{Tile, World};
+use pos::HexPos;
+use world::{GenParams, Tile, World};
 
 struct Game {
     world: World,
     cam: HexCamera,
-    cursor_tile: usize,
+    cursor_tile: HexPos,
     ui_hovered: bool,
+    seed: u32,
 }
 
 impl Game {
-    const BORDER_THICKNESS: f32 = 0.02;
-
     fn init() -> Self {
-        let mut world = World::new(5, 50, 50);
-        world.generate();
+        let mut world = World::new(None, None);
+        world.generate(None);
         Game {
             world,
             cam: HexCamera::default(),
-            cursor_tile: 0,
+            cursor_tile: HexPos::default(),
             ui_hovered: false,
+            seed: 0,
         }
-    }
-
-    fn draw(&self) {
-        for h in 0..self.world.height {
-            let shift = if h % 2 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
-            for w in 0..self.world.width {
-                let index = h * self.world.width + w;
-                let tile = self.world.tiles[index];
-                let x0 = w as f32 * Tile::HEX_W + shift;
-                let y0 = h as f32 * Tile::ROW_H;
-                let colour = if index == self.cursor_tile {
-                    RED
-                } else {
-                    tile.colour()
-                };
-                draw_hexagon(
-                    x0,
-                    y0,
-                    1.0 - Self::BORDER_THICKNESS,
-                    Self::BORDER_THICKNESS,
-                    true,
-                    GRAY,
-                    colour,
-                );
-            }
-        }
-
-        // let cursor = self.cam.cursor_pos();
-        // draw_circle(cursor.x, cursor.y, 5.0, RED);
     }
 
     fn get_user_input(&mut self) {
@@ -64,29 +37,30 @@ impl Game {
         let h = (cursor.y / Tile::ROW_H).round() as usize;
         let shift = if h % 2 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
         let w = ((cursor.x - shift) / Tile::HEX_W).round() as usize;
-        self.cursor_tile = h * self.world.width + w;
+        self.cursor_tile = HexPos { x: w, y: h };
     }
 
     fn render_debug_menu(&mut self) {
         let mut changed = false;
         let mut hovered = false;
-        let w = &mut self.world;
+        let params = &mut self.world.params;
 
         egui_macroquad::ui(|ctx| {
             egui::Window::new("World gen").show(ctx, |ui| {
+            ui.label(format!("FPS: {}", get_fps()));
                 ui.heading("Biome thresholds");
                 changed |= ui
-                    .add(egui::Slider::new(&mut w.sea_floor, -1.0..=1.0).text("sea floor"))
+                    .add(egui::Slider::new(&mut params.sea_floor, -1.0..=1.0).text("sea floor"))
                     .changed();
                 changed |= ui
                     .add(
-                        egui::Slider::new(&mut w.desert_moisture_ub, -1.0..=1.0)
+                        egui::Slider::new(&mut params.desert_moisture_ub, -1.0..=1.0)
                             .text("desert moisture ub"),
                     )
                     .changed();
                 changed |= ui
                     .add(
-                        egui::Slider::new(&mut w.plains_moisture_ub, -1.0..=1.0)
+                        egui::Slider::new(&mut params.plains_moisture_ub, -1.0..=1.0)
                             .text("plains moisture ub"),
                     )
                     .changed();
@@ -94,31 +68,45 @@ impl Game {
                 ui.separator();
                 ui.heading("Elevation noise");
                 changed |= ui
-                    .add(egui::Slider::new(&mut w.elevation_octs, 1..=10).text("octaves"))
+                    .add(egui::Slider::new(&mut params.elevation_octs, 1..=10).text("octaves"))
                     .changed();
                 changed |= ui
-                    .add(egui::Slider::new(&mut w.elevation_freq, 0.005..=0.5).text("frequency"))
+                    .add(
+                        egui::Slider::new(&mut params.elevation_freq, 0.005..=0.5)
+                            .text("frequency"),
+                    )
                     .changed();
 
                 ui.separator();
                 ui.heading("Moisture noise");
                 changed |= ui
-                    .add(egui::Slider::new(&mut w.moisture_octs, 1..=10).text("octaves"))
+                    .add(egui::Slider::new(&mut params.moisture_octs, 1..=10).text("octaves"))
                     .changed();
                 changed |= ui
-                    .add(egui::Slider::new(&mut w.moisture_freq, 0.005..=0.5).text("frequency"))
+                    .add(
+                        egui::Slider::new(&mut params.moisture_freq, 0.005..=0.5).text("frequency"),
+                    )
                     .changed();
 
                 ui.separator();
                 ui.heading("Island Bonus");
                 changed |= ui
-                    .add(egui::Slider::new(&mut w.island_size, 0.005..=1.0).text("size"))
+                    .add(egui::Slider::new(&mut params.island_size, 0.005..=1.0).text("size"))
                     .changed();
                 changed |= ui
-                    .add(egui::Slider::new(&mut w.island_height, 0.005..=1.0).text("height"))
+                    .add(egui::Slider::new(&mut params.island_height, 0.005..=1.0).text("height"))
                     .changed();
                 changed |= ui
-                    .add(egui::Slider::new(&mut w.island_falloff, 1.0..=4.0).text("falloff"))
+                    .add(egui::Slider::new(&mut params.island_falloff, 1.0..=4.0).text("falloff"))
+                    .changed();
+
+                ui.separator();
+                ui.heading("World Size");
+                changed |= ui
+                    .add(egui::Slider::new(&mut params.width, 10..=100).text("Width"))
+                    .changed();
+                changed |= ui
+                    .add(egui::Slider::new(&mut params.height, 10..=100).text("Height"))
                     .changed();
             });
 
@@ -127,7 +115,12 @@ impl Game {
 
         self.ui_hovered = hovered;
         if changed {
-            self.world.generate();
+            self.world.generate(Some(self.seed));
+        }
+
+        if is_key_pressed(KeyCode::Space) {
+            self.seed += 1;
+            self.world.generate(Some(self.seed));
         }
     }
 
@@ -140,7 +133,7 @@ impl Game {
 
             self.get_user_input();
 
-            self.draw();
+            self.world.draw(self.cursor_tile);
 
             set_default_camera();
             self.render_debug_menu();

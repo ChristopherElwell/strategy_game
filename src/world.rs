@@ -1,6 +1,8 @@
 use macroquad::prelude::*;
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 
+use crate::pos::HexPos;
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tile {
     Ocean,
@@ -23,12 +25,11 @@ impl Tile {
     }
 }
 
-pub struct World {
-    pub tiles: Vec<Tile>,
+#[derive(Clone, Copy, PartialEq)]
+pub struct GenParams {
     pub height: usize,
     pub width: usize,
 
-    seed: u32,
     pub sea_floor: f64,
     pub desert_moisture_ub: f64,
     pub plains_moisture_ub: f64,
@@ -40,27 +41,85 @@ pub struct World {
     pub island_size: f64,
     pub island_height: f64,
     pub island_falloff: f64,
+}
+
+impl Default for GenParams {
+    fn default() -> GenParams {
+        GenParams {
+            height: 50,
+            width: 50,
+            sea_floor: 0.0,
+            desert_moisture_ub: -0.2,
+            plains_moisture_ub: 0.2,
+
+            elevation_octs: 2,
+            elevation_freq: 0.12,
+            moisture_octs: 3,
+            moisture_freq: 0.13,
+
+            island_size: 1.0,
+            island_height: 0.8,
+            island_falloff: 2.0,
+        }
+    }
+}
+
+impl GenParams {
+    pub fn tile_from_stats(&self, elevation: f64, moisture: f64) -> Tile {
+        if elevation <= self.sea_floor {
+            return Tile::Ocean;
+        }
+        if moisture <= self.desert_moisture_ub {
+            return Tile::Desert;
+        }
+        if moisture <= self.plains_moisture_ub {
+            return Tile::Plains;
+        }
+        Tile::Forest
+    }
+}
+
+pub struct World {
+    pub tiles: Vec<Tile>,
+
+    pub seed: u32,
 
     pub elevation_map: Fbm<Perlin>,
     pub moisture_map: Fbm<Perlin>,
+
+    pub params: GenParams,
 }
 
 impl World {
-    pub fn generate(&mut self) {
+    const BORDER_THICKNESS: f32 = 0.02;
+
+    pub fn set_params(&mut self, params: &GenParams) {
+        self.params = *params;
+    }
+
+    pub fn generate(&mut self, seed: Option<u32>) {
+        self.seed = match seed {
+            Some(p) => p,
+            None => self.seed,
+        };
+
         self.elevation_map = Fbm::<Perlin>::new(self.seed)
-            .set_octaves(self.elevation_octs)
-            .set_frequency(self.elevation_freq)
+            .set_octaves(self.params.elevation_octs)
+            .set_frequency(self.params.elevation_freq)
             .set_lacunarity(2.0)
             .set_persistence(0.5);
         self.moisture_map = Fbm::<Perlin>::new(self.seed + 1)
-            .set_octaves(self.moisture_octs)
-            .set_frequency(self.moisture_freq)
+            .set_octaves(self.params.moisture_octs)
+            .set_frequency(self.params.moisture_freq)
             .set_lacunarity(2.0)
             .set_persistence(0.5);
 
-        self.tiles = (0..self.height)
-            .flat_map(|h| (0..self.width).map(move |w| (w, h)))
-            .map(|(w, h)| self.tile_from_stats(self.elevation(w, h), self.moisture(w, h)))
+        self.tiles = (0..self.params.height)
+            .flat_map(|h| (0..self.params.width).map(move |w| (w, h)))
+            .map(|(w, h)| {
+                self.params
+                    .tile_from_stats(self.elevation(w, h), self.moisture(w, h))
+            })
             .collect();
     }
 
@@ -68,17 +127,18 @@ impl World {
         let (x, y) = Self::tile_pos(w, h);
 
         // center of the actual tile layout, in world units
-        let cx = ((self.width - 1) as f64 * Tile::HEX_W as f64 + Tile::HEX_W as f64 / 2.0) / 2.0;
-        let cy = ((self.height - 1) as f64 * Tile::ROW_H as f64) / 2.0;
+        let cx =
+            ((self.params.width - 1) as f64 * Tile::HEX_W as f64 + Tile::HEX_W as f64 / 2.0) / 2.0;
+        let cy = ((self.params.height - 1) as f64 * Tile::ROW_H as f64) / 2.0;
 
         // one radius for both axes keeps the island round
-        let radius = cx.min(cy) * self.island_size;
+        let radius = cx.min(cy) * self.params.island_size;
 
         let d = (((x - cx).powi(2) + (y - cy).powi(2)).sqrt() / radius).min(1.0);
-        let mask = 1.0 - d.powf(self.island_falloff); // 1 center, 0 at radius and beyond
+        let mask = 1.0 - d.powf(self.params.island_falloff); // 1 center, 0 at radius and beyond
 
         let noise = self.elevation_map.get([x, y]);
-        noise + self.island_height * (mask - 0.5) * 2.0
+        noise + self.params.island_height * (mask - 0.5) * 2.0
     }
 
     pub fn moisture(&self, w: usize, h: usize) -> f64 {
@@ -98,39 +158,41 @@ impl World {
         )
     }
 
-    pub fn new(seed: u32, height: usize, width: usize) -> Self {
+    pub fn new(seed: Option<u32>, params: Option<GenParams>) -> Self {
+        let params = params.unwrap_or_default();
+        let seed = seed.unwrap_or_else(rand::rand);
         World {
-            tiles: vec![Tile::Ocean; width * height],
-            height,
-            width,
+            tiles: vec![Tile::Ocean; params.width * params.height],
             seed,
-            sea_floor: 0.2,
-            desert_moisture_ub: 0.4,
-            plains_moisture_ub: 0.6,
-
-            elevation_octs: 2,
-            elevation_freq: 0.05,
-            moisture_octs: 2,
-            moisture_freq: 0.1,
             elevation_map: Fbm::<Perlin>::new(seed),
             moisture_map: Fbm::<Perlin>::new(seed + 1),
-
-            island_size: 0.8,
-            island_height: 0.5,
-            island_falloff: 2.0,
+            params,
         }
     }
 
-    pub fn tile_from_stats(&self, elevation: f64, moisture: f64) -> Tile {
-        if elevation <= self.sea_floor {
-            return Tile::Ocean;
+    pub fn draw(&self, cursor_tile: HexPos) {
+        for h in 0..self.params.height {
+            let shift = if h % 2 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
+            for w in 0..self.params.width {
+                let index = h * self.params.width + w;
+                let tile = self.tiles[index];
+                let x0 = w as f32 * Tile::HEX_W + shift;
+                let y0 = h as f32 * Tile::ROW_H;
+                let colour = if index == cursor_tile.index(self.params.width) {
+                    RED
+                } else {
+                    tile.colour()
+                };
+                draw_hexagon(
+                    x0,
+                    y0,
+                    1.0 - Self::BORDER_THICKNESS,
+                    Self::BORDER_THICKNESS,
+                    true,
+                    GRAY,
+                    colour,
+                );
+            }
         }
-        if moisture <= self.desert_moisture_ub {
-            return Tile::Desert;
-        }
-        if moisture <= self.plains_moisture_ub {
-            return Tile::Plains;
-        }
-        Tile::Forest
     }
 }
