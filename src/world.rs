@@ -171,11 +171,16 @@ impl World {
     }
 
     pub fn draw(&self, cursor_tile: HexPos) {
+        clear_background(Tile::Ocean.colour());
+
         for h in 0..self.params.height {
             let shift = if h % 2 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
             for w in 0..self.params.width {
                 let index = h * self.params.width + w;
                 let tile = self.tiles[index];
+                if (tile == Tile::Ocean){
+                    continue;
+                }
                 let x0 = w as f32 * Tile::HEX_W + shift;
                 let y0 = h as f32 * Tile::ROW_H;
                 let colour = if index == cursor_tile.index(self.params.width) {
