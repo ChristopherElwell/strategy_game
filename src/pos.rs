@@ -1,4 +1,6 @@
 use std::{collections::HashSet, ops::Add};
+use macroquad::prelude::*;
+use crate::world::Tile;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HexDir {
@@ -49,5 +51,19 @@ impl Add<HexDir> for HexPos {
 impl HexPos {
     pub fn neighbours(&self) -> HashSet<HexPos> {
         HexDir::ALL.iter().map(|&d| *self + d).collect()
+    }
+
+    pub fn to_world(self) -> Vec2 {
+        let row = self.r;
+        let col = self.q + (self.r - (self.r & 1)) / 2; // same as idx()
+        let shift = if row & 1 == 1 {
+            Tile::HEX_W / 2.0
+        } else {
+            0.0
+        };
+        Vec2::new(
+            col as f32 * Tile::HEX_W + shift,
+            row as f32 * Tile::ROW_H,
+        )
     }
 }

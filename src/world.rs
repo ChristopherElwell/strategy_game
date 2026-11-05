@@ -22,13 +22,20 @@ pub struct Tile {
 impl Tile {
     pub const HEX_W: f32 = 1.732_050_8; // sqrt(3)
     pub const ROW_H: f32 = 1.5;
+    pub const HEX_SIDE_LENGTH: f32 = 1.0;
 
     fn colour(self) -> Color {
         self.kind.colour()
     }
+    fn highlighted(self) -> Color {
+        self.kind.highlighted()
+    }
 }
 
 impl TileKind {
+    const HIGHLIGHT_COLOUR: Color = Color::from_rgba(0xFF, 0xFF, 0xFF, 0x10);
+    const HIGHLIGHT_BORDER_COLOUR: Color = Color::from_rgba(0x00, 0x00, 0x00, 0x30);
+    
     pub fn colour(self) -> Color {
         match self {
             TileKind::Ocean => Color::from_hex(0x3a7ca5), // calm blue
@@ -36,6 +43,30 @@ impl TileKind {
             TileKind::Plains => Color::from_hex(0x9cc96b), // light meadow green
             TileKind::Forest => Color::from_hex(0x2f7d46), // deep green
         }
+    }
+
+    pub fn highlighted(self) -> Color {
+        let base = self.colour();
+        let h = Self::HIGHLIGHT_COLOUR;
+        let a = h.a;
+        Color::new(
+            base.r * (1.0 - a) + h.r * a,
+            base.g * (1.0 - a) + h.g * a,
+            base.b * (1.0 - a) + h.b * a,
+            base.a, // base tiles are opaque, so keep that
+        )
+    }
+
+    pub fn highlighted_border(self) -> Color {
+        let base = self.colour();
+        let h = Self::HIGHLIGHT_BORDER_COLOUR;
+        let a = h.a;
+        Color::new(
+            base.r * (1.0 - a) + h.r * a,
+            base.g * (1.0 - a) + h.g * a,
+            base.b * (1.0 - a) + h.b * a,
+            base.a, // base tiles are opaque, so keep that
+        )
     }
 }
 
@@ -120,6 +151,7 @@ pub struct World {
 
 impl World {
     const BORDER_THICKNESS: f32 = 0.02;
+    const HIGHLIGHTED_BORDER_THICKNESS: f32 = 0.1;
 
     pub fn set_params(&mut self, params: &GenParams) {
         self.params = *params;
@@ -142,18 +174,21 @@ impl World {
             .set_lacunarity(2.0)
             .set_persistence(0.5);
 
-        self.tiles = (0..self.params.height)
-            .flat_map(|h| (0..self.params.width).map(move |w| (w, h)))
-            .map(|(w, h)| {
+        let n_tiles = self.params.width * self.params.height;
+        self.tiles = (0..n_tiles)
+            .map(|idx| {
+                let pos = self.pos(idx);
                 self.params
-                    .tile_from_stats(self.elevation(w, h), self.moisture(w, h))
+                    .tile_from_stats(self.elevation(pos), self.moisture(pos))
             })
             .collect();
         self.index();
     }
 
-    pub fn elevation(&self, w: usize, h: usize) -> f64 {
-        let (x, y) = Self::tile_pos(w, h);
+    pub fn elevation(&self, pos: HexPos) -> f64 {
+        let world_pos = pos.to_world();
+        let x = world_pos.x as f64;
+        let y = world_pos.y as f64;
 
         // center of the actual tile layout, in world units
         let cx =
@@ -170,8 +205,10 @@ impl World {
         noise + self.params.island_height * (mask - 0.5) * 2.0
     }
 
-    pub fn moisture(&self, w: usize, h: usize) -> f64 {
-        let (x, y) = Self::tile_pos(w, h);
+    pub fn moisture(&self, pos: HexPos) -> f64 {
+        let world_pos = pos.to_world();
+        let x = world_pos.x as f64;
+        let y = world_pos.y as f64;
         self.moisture_map.get([x, y])
     }
 
@@ -206,48 +243,81 @@ impl World {
         }
     }
 
-    pub fn draw(&self, cursor_pos: Option<Vec2>) {
+    fn get_highlight_groups(&self, cursor_pos: Option<Vec2>) -> Option<usize> {
+        let cursor_idx = cursor_pos.and_then(|p| self.cursor_to_idx(p));
+        let cursor_tile = cursor_idx.map(|i| self.tiles[i]);
+        if cursor_tile.is_none() || cursor_tile.unwrap().kind == TileKind::Ocean {
+            None
+        }
+        else {
+            cursor_idx.map(|i| self.tiles[i].group)?
+        }
+    }
+
+    pub fn draw(&self, cursor: Option<Vec2>) {
         clear_background(TileKind::Ocean.colour());
 
-        let cursor_idx = cursor_pos.and_then(|p| self.cursor_to_idx(p));
-        let cursor_pos = cursor_idx.map(|i| self.pos(i));
-        let neighbours = cursor_pos.map(|p| p.neighbours());
-        let cursor_group = cursor_idx.map(|i| self.tiles[i].group);
+        let hovered = self.get_highlight_groups(cursor);
 
-        for h in 0..self.params.height {
-            let shift = if h % 2 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
-            for w in 0..self.params.width {
-                let index = h * self.params.width + w;
-                let pos = self.pos(index);
-                let tile = self.tiles[index];
-                if tile.kind == TileKind::Ocean {
-                    continue;
-                }
-                let x0 = w as f32 * Tile::HEX_W + shift;
-                let y0 = h as f32 * Tile::ROW_H;
-                let colour = if Some(tile.group) == cursor_group {
-                    RED
-                } else if Some(index) == cursor_idx {
-                    BLUE
-                } else {
-                    tile.colour()
-                };
-                // let colour = if neighbours.as_ref().is_some_and(|p| p.contains(&pos)) {
-                //     RED
-                // } else {
-                //     tile.colour()
-                // };
-                draw_hexagon(
-                    x0,
-                    y0,
-                    1.0 - Self::BORDER_THICKNESS,
-                    Self::BORDER_THICKNESS,
-                    true,
-                    GRAY,
-                    colour,
-                );
+        for (idx, tile) in self.tiles.iter().enumerate() {
+            if tile.kind == TileKind::Ocean {
+                continue;
+            }
+
+            let pos = self.pos(idx);
+            let world_pos = pos.to_world();
+
+            let colour = if tile.group.is_some() && tile.group == hovered {
+                tile.highlighted()
+            } else {
+                tile.colour()
+            };
+
+            draw_hexagon(
+                world_pos.x,
+                world_pos.y,
+                1.0 - Self::BORDER_THICKNESS,
+                Self::BORDER_THICKNESS,
+                true,
+                GRAY,
+                colour,
+            );
+        }
+
+        for (idx, tile) in self.tiles.iter().enumerate() {
+            if tile.group.is_none() || tile.group != hovered {
+                continue;
+            }
+
+            let pos = self.pos(idx);
+            let border_col = tile.kind.highlighted_border();
+
+            for neighbour in pos
+                .neighbours()
+                .into_iter()
+                .filter(|&p| self.at(p).is_some_and(|t| t.kind != tile.kind))
+            {
+                World::draw_border(pos, neighbour, border_col);
             }
         }
+    }
+
+    pub fn draw_border(a: HexPos, b: HexPos, col: Color) {
+        let a = a.to_world();
+        let b = b.to_world();
+        let c = (a + b) / 2.0;
+        let d = a - b;
+        let p = Vec2::new(-d.y, d.x).normalize() * Tile::HEX_SIDE_LENGTH / 2.0;
+        let l1 = c - p;
+        let l2 = c + p;
+        draw_line(
+            l1.x,
+            l1.y,
+            l2.x,
+            l2.y,
+            Self::HIGHLIGHTED_BORDER_THICKNESS,
+            col,
+        );
     }
 
     pub fn idx(&self, p: HexPos) -> Option<usize> {
@@ -320,7 +390,6 @@ impl World {
     fn flood_search(&mut self, set: &mut HashSet<HexPos>, root_pos: HexPos, group_id: usize) {
         let Some(root_tile) = self.at(root_pos) else {
             panic!();
-            return;
         };
         let root_kind = root_tile.kind;
         let mut stack = vec![root_pos];
