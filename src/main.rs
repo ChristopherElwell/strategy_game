@@ -6,7 +6,7 @@ mod pos;
 mod world;
 use camera::HexCamera;
 use pos::HexPos;
-use world::{GenParams, Tile, World};
+use world::{GenParams, Tile, TileKind, World};
 
 struct Game {
     world: World,
@@ -28,6 +28,9 @@ impl Game {
     }
 
     fn get_user_input(&mut self) -> Option<Vec2>{
+        if is_key_pressed(KeyCode::G){
+            self.world.toggle_grid();
+        }
         if self.ui_hovered {
             return None;
         }
@@ -37,7 +40,7 @@ impl Game {
     fn render_debug_menu(&mut self) {
         let mut changed = false;
         let mut hovered = false;
-        let params = &mut self.world.params;
+        let mut params = self.world.params().clone();
 
         egui_macroquad::ui(|ctx| {
             egui::Window::new("World gen").show(ctx, |ui| {
@@ -83,6 +86,78 @@ impl Game {
                     .changed();
 
                 ui.separator();
+                ui.heading("Warp Noise");
+                changed |= ui
+                    .add(egui::Slider::new(&mut params.warp_octs, 1..=10).text("octaves"))
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut params.warp_freq, 0.005..=50.0).text("frequency"),
+                    ) .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut params.warp_amp, 0.005..=5.0).text("Amp"),
+                    ) .changed();
+
+                ui.separator();
+                ui.heading("Ocean Detail Noise");
+                changed |= ui
+                    .add(egui::Slider::new(params.detail_octs.at_mut(TileKind::Ocean), 1..=10).text("octaves"))
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(params.detail_freqs.at_mut(TileKind::Ocean), 0.005..=50.0).text("frequency"),
+                    ) .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(params.detail_amps.at_mut(TileKind::Ocean), 0.005..=5.0).text("Amp"),
+                    ) .changed();
+
+                ui.separator();
+                ui.heading("Plains Detail Noise");
+                changed |= ui
+                    .add(egui::Slider::new(params.detail_octs.at_mut(TileKind::Plains), 1..=10).text("octaves"))
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(params.detail_freqs.at_mut(TileKind::Plains), 0.005..=50.0).text("frequency"),
+                    ) .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(params.detail_amps.at_mut(TileKind::Plains), 0.005..=5.0).text("Amp"),
+                    ) .changed();
+
+                ui.separator();
+                ui.heading("Desert Detail Noise");
+                changed |= ui
+                    .add(egui::Slider::new(params.detail_octs.at_mut(TileKind::Desert), 1..=10).text("octaves"))
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(params.detail_freqs.at_mut(TileKind::Desert), 0.005..=50.0).text("frequency"),
+                    ) .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(params.detail_amps.at_mut(TileKind::Desert), 0.005..=5.0).text("Amp"),
+                    ) .changed();
+
+
+                ui.separator();
+                ui.heading("Forest Detail Noise");
+                changed |= ui
+                    .add(egui::Slider::new(params.detail_octs.at_mut(TileKind::Forest), 1..=10).text("octaves"))
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(params.detail_freqs.at_mut(TileKind::Forest), 0.005..=50.0).text("frequency"),
+                    ) .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(params.detail_amps.at_mut(TileKind::Forest), 0.005..=5.0).text("Amp"),
+                    ) .changed();
+
+
+                ui.separator();
                 ui.heading("Island Bonus");
                 changed |= ui
                     .add(egui::Slider::new(&mut params.island_size, 0.005..=1.0).text("size"))
@@ -102,15 +177,25 @@ impl Game {
                 changed |= ui
                     .add(egui::Slider::new(&mut params.height, 10..=100).text("Height"))
                     .changed();
+                
+                ui.separator();
+                ui.heading("Texture");
+                changed |= ui
+                    .add(egui::Slider::new(&mut params.px_per_w_unit, 2..=128).text("Pixels per world unit"))
+                    .changed();
+                changed |= ui
+                    .add(egui::Slider::new(&mut params.blend_radius, 0.005..=5.0).text("Blending Radius"))
+                    .changed();
+                changed |= ui
+                    .add(egui::Slider::new(&mut params.blend_falloff, 1..=5).text("Blend Falloff"))
+                    .changed();
             });
 
             hovered = ctx.is_pointer_over_area() || ctx.wants_pointer_input();
         });
 
         self.ui_hovered = hovered;
-        if changed {
-            self.world.generate(Some(self.seed));
-        }
+            self.world.set_params(&params);
 
         if is_key_pressed(KeyCode::Space) {
             self.seed += 1;

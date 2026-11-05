@@ -23,7 +23,7 @@ impl HexDir {
     ];
 }
 
-#[derive(Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct HexPos {
     pub q: i32,
     pub r: i32,
@@ -55,7 +55,7 @@ impl HexPos {
 
     pub fn to_world(self) -> Vec2 {
         let row = self.r;
-        let col = self.q + (self.r - (self.r & 1)) / 2; // same as idx()
+        let col = self.q + (self.r - (self.r & 1)) / 2;
         let shift = if row & 1 == 1 {
             Tile::HEX_W / 2.0
         } else {
@@ -66,4 +66,64 @@ impl HexPos {
             row as f32 * Tile::ROW_H,
         )
     }
+
+    pub fn from_world(pos: Vec2) -> HexPos {
+        let r = (pos.y / Tile::ROW_H).round() as i32;
+        let shift = if r & 1 == 1 {
+            Tile::HEX_W / 2.0
+        } else {
+            0.0
+        };
+
+        let col = (pos.x - shift) / Tile::HEX_W;
+        let q = (col - (((r - (r & 1)) / 2) as f32)).round() as i32;
+        HexPos{r,q}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: usize = 5;
+    const H: usize = 4;
+
+    #[test]
+    fn world_to_pos_roundtrip() {
+        let cases: [HexPos; 10] = [
+            HexPos { q: 0, r: 0 },
+            HexPos { q: 1, r: 0 },
+            HexPos { q: 0, r: 1 }, // odd row
+            HexPos { q: -1, r: 0 },
+            HexPos { q: 0, r: -1 }, // negative odd row
+            HexPos { q: 1, r: -1 },
+            HexPos { q: -1, r: 1 },
+            HexPos { q: 5, r: 3 },
+            HexPos { q: -4, r: 7 },
+            HexPos { q: 10, r: -6 },
+        ];
+        for case in cases {
+            assert_eq!(
+                case,
+                HexPos::from_world(case.to_world()),
+                "round-trip failed for {case:?}"
+            );
+        }
+    }
+
+#[test]
+fn from_world_tolerates_offsets_within_hex() {
+    // inradius is sqrt(3)/2 ~ 0.866, so any offset shorter than that must stay in the hex
+    let offsets = [(0.3, 0.0), (-0.3, 0.0), (0.0, 0.4), (0.0, -0.4), (0.25, 0.25), (-0.25, -0.25)];
+    for q in -3..=3 {
+        for r in -3..=3 {
+            let p = HexPos { q, r };
+            let c = p.to_world();
+            for (dx, dy) in offsets {
+                let got = HexPos::from_world(c + vec2(dx, dy));
+                assert_eq!(got, p, "{p:?} offset ({dx}, {dy})");
+            }
+        }
+    }
+}
 }

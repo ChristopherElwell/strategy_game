@@ -1,3 +1,4 @@
+mod rendering;
 use std::{collections::HashSet, vec};
 
 use macroquad::prelude::*;
@@ -35,7 +36,9 @@ impl Tile {
 impl TileKind {
     const HIGHLIGHT_COLOUR: Color = Color::from_rgba(0xFF, 0xFF, 0xFF, 0x10);
     const HIGHLIGHT_BORDER_COLOUR: Color = Color::from_rgba(0x00, 0x00, 0x00, 0x30);
-    
+    pub const NUM_KINDS: usize = 4;
+    const ALL : [TileKind; Self::NUM_KINDS] = [TileKind::Ocean, TileKind::Desert, TileKind::Forest, TileKind::Plains];
+
     pub fn colour(self) -> Color {
         match self {
             TileKind::Ocean => Color::from_hex(0x3a7ca5), // calm blue
@@ -71,6 +74,26 @@ impl TileKind {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+pub struct TileParam<T> {
+    pub params : [T; TileKind::NUM_KINDS],
+}
+
+impl<T: Clone> TileParam<T> {
+    pub fn at(&self, kind : TileKind) -> &T {
+        &self.params[kind as usize]
+    }
+    pub fn at_mut(&mut self, kind : TileKind) -> &mut T{
+        &mut self.params[kind as usize]
+    }
+    pub fn new(val: T) -> TileParam<T> {
+        TileParam {
+            params: std::array::from_fn(|_| val.clone())
+        }
+    }
+}
+
+
+#[derive(Clone, Copy, PartialEq)]
 pub struct GenParams {
     pub height: usize,
     pub width: usize,
@@ -83,9 +106,21 @@ pub struct GenParams {
     pub elevation_freq: f64,
     pub moisture_octs: usize,
     pub moisture_freq: f64,
+    pub warp_octs: usize,
+    pub warp_freq: f64,
+    pub warp_amp: f64,
+
+    pub detail_octs: TileParam<usize>,
+    pub detail_freqs: TileParam<f64>,
+    pub detail_amps: TileParam<f64>,
+
     pub island_size: f64,
     pub island_height: f64,
     pub island_falloff: f64,
+
+    pub px_per_w_unit: usize,
+    pub blend_radius: f32,
+    pub blend_falloff: usize,
 }
 
 impl Default for GenParams {
@@ -101,10 +136,21 @@ impl Default for GenParams {
             elevation_freq: 0.12,
             moisture_octs: 3,
             moisture_freq: 0.13,
+            warp_octs: 3,
+            warp_freq: 0.13,
+            warp_amp: 1.0,
+
+            detail_octs: TileParam::new(3),
+            detail_freqs: TileParam::new(10.0),
+            detail_amps: TileParam::new(0.1),
 
             island_size: 1.0,
             island_height: 0.8,
             island_falloff: 2.0,
+
+            px_per_w_unit: 8,
+            blend_radius: 1.1,
+            blend_falloff: 2,
         }
     }
 }
@@ -137,24 +183,44 @@ impl GenParams {
 }
 
 pub struct World {
-    pub tiles: Vec<Tile>,
+    tiles: Vec<Tile>,
 
-    pub seed: u32,
+    seed: u32,
 
-    pub elevation_map: Fbm<Perlin>,
-    pub moisture_map: Fbm<Perlin>,
+    elevation_map: Fbm<Perlin>,
+    moisture_map: Fbm<Perlin>,
+    warp_x_map: Fbm<Perlin>,
+    warp_y_map: Fbm<Perlin>,
+    detail_maps: TileParam<Fbm<Perlin>>,
 
-    pub params: GenParams,
+    params: GenParams,
 
     groups: Vec<HashSet<HexPos>>,
+
+    texture: Option<Texture2D>,
+
+    draw_grid: bool,
 }
 
 impl World {
     const BORDER_THICKNESS: f32 = 0.02;
     const HIGHLIGHTED_BORDER_THICKNESS: f32 = 0.1;
+    const ELEVATION_SEED_OFFSET: u32 = 0;
+    const MOISTURE_SEED_OFFSET: u32 = 1;
+    const WARP_X_SEED_OFFSET: u32 = 2;
+    const WARP_Y_SEED_OFFSET: u32 = 3;
+    const DETAIL_SEED_OFFSET: u32 = 4;
+
+    pub fn toggle_grid(&mut self) {
+        self.draw_grid = !self.draw_grid;
+    }
 
     pub fn set_params(&mut self, params: &GenParams) {
         self.params = *params;
+    }
+
+    pub fn params(&self) -> &GenParams {
+        &self.params
     }
 
     pub fn generate(&mut self, seed: Option<u32>) {
@@ -163,12 +229,13 @@ impl World {
             None => self.seed,
         };
 
-        self.elevation_map = Fbm::<Perlin>::new(self.seed)
-            .set_octaves(self.params.elevation_octs)
-            .set_frequency(self.params.elevation_freq)
-            .set_lacunarity(2.0)
-            .set_persistence(0.5);
-        self.moisture_map = Fbm::<Perlin>::new(self.seed + 1)
+        self.elevation_map =
+            Fbm::<Perlin>::new(self.seed.wrapping_add(Self::ELEVATION_SEED_OFFSET))
+                .set_octaves(self.params.elevation_octs)
+                .set_frequency(self.params.elevation_freq)
+                .set_lacunarity(2.0)
+                .set_persistence(0.5);
+        self.moisture_map = Fbm::<Perlin>::new(self.seed.wrapping_add(Self::MOISTURE_SEED_OFFSET))
             .set_octaves(self.params.moisture_octs)
             .set_frequency(self.params.moisture_freq)
             .set_lacunarity(2.0)
@@ -183,13 +250,17 @@ impl World {
             })
             .collect();
         self.index();
+        self.build_text();
     }
 
     pub fn elevation(&self, pos: HexPos) -> f64 {
         let world_pos = pos.to_world();
         let x = world_pos.x as f64;
         let y = world_pos.y as f64;
+        self.elevation_world_pos(x, y)
+    }
 
+    pub fn elevation_world_pos(&self, x: f64, y: f64) -> f64 {
         // center of the actual tile layout, in world units
         let cx =
             ((self.params.width - 1) as f64 * Tile::HEX_W as f64 + Tile::HEX_W as f64 / 2.0) / 2.0;
@@ -209,6 +280,10 @@ impl World {
         let world_pos = pos.to_world();
         let x = world_pos.x as f64;
         let y = world_pos.y as f64;
+        self.moisture_world_pos(x, y)
+    }
+
+    pub fn moisture_world_pos(&self, x: f64, y: f64) -> f64 {
         self.moisture_map.get([x, y])
     }
 
@@ -236,10 +311,15 @@ impl World {
                 params.width * params.height
             ],
             seed,
-            elevation_map: Fbm::<Perlin>::new(seed),
-            moisture_map: Fbm::<Perlin>::new(seed + 1),
+            elevation_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::ELEVATION_SEED_OFFSET)),
+            moisture_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::MOISTURE_SEED_OFFSET)),
+            warp_x_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::WARP_X_SEED_OFFSET)),
+            warp_y_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::WARP_Y_SEED_OFFSET)),
+            detail_maps: TileParam::new(Fbm::<Perlin>::new(seed.wrapping_add(Self::DETAIL_SEED_OFFSET))),
             params,
             groups: Vec::new(),
+            texture: None,
+            draw_grid: true,
         }
     }
 
@@ -248,14 +328,32 @@ impl World {
         let cursor_tile = cursor_idx.map(|i| self.tiles[i]);
         if cursor_tile.is_none() || cursor_tile.unwrap().kind == TileKind::Ocean {
             None
-        }
-        else {
+        } else {
             cursor_idx.map(|i| self.tiles[i].group)?
         }
     }
 
+    pub fn world_size(&self) -> (f32, f32) {
+        let w = self.params.width as f32 * Tile::HEX_W + Tile::HEX_W / 2.0;
+        let h = (self.params.height as f32 - 1.0) * Tile::ROW_H + 2.0;
+        (w, h)
+    }
+
     pub fn draw(&self, cursor: Option<Vec2>) {
         clear_background(TileKind::Ocean.colour());
+        let (ww, wh) = self.world_size();
+        draw_texture_ex(
+            self.texture
+                .as_ref()
+                .expect("Trying to draw with no texture"),
+            0.0,
+            0.0,
+            WHITE,
+            DrawTextureParams {
+                dest_size: Some(vec2(ww, wh)),
+                ..Default::default()
+            },
+        );
 
         let hovered = self.get_highlight_groups(cursor);
 
@@ -270,7 +368,13 @@ impl World {
             let colour = if tile.group.is_some() && tile.group == hovered {
                 tile.highlighted()
             } else {
-                tile.colour()
+                Color::from_rgba(0, 0, 0, 0)
+                // tile.colour()
+            };
+            let border_colour = if self.draw_grid {
+                GRAY
+            } else {
+                Color::from_rgba(0, 0, 0, 0)
             };
 
             draw_hexagon(
@@ -279,8 +383,8 @@ impl World {
                 1.0 - Self::BORDER_THICKNESS,
                 Self::BORDER_THICKNESS,
                 true,
-                GRAY,
-                colour,
+                border_colour,
+                Color::from_rgba(0, 0, 0, 0),
             );
         }
 
@@ -329,6 +433,7 @@ impl World {
         }
         Some(row as usize * self.params.width + col as usize)
     }
+
     fn pos(&self, index: usize) -> HexPos {
         let w = (index % self.params.width) as i32;
         let h = (index / self.params.width) as i32;
@@ -405,5 +510,59 @@ impl World {
             tile.group = Some(group_id);
             stack.extend(next_pos.neighbours().iter().copied());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: usize = 5;
+    const H: usize = 4;
+
+    fn test_world() -> World {
+        // adapt to your constructor
+        let mut params = GenParams::default();
+        params.width = W;
+        params.height = H;
+        World::new(None, Some(params))
+    }
+
+    #[test]
+    fn index_to_pos_to_index() {
+        let w = test_world();
+        for i in 0..W * H {
+            let p = w.pos(i);
+            assert_eq!(w.idx(p), Some(i), "index {i} -> {p:?} did not round-trip");
+        }
+    }
+
+    #[test]
+    fn pos_to_index_to_pos() {
+        let w = test_world();
+        let mut seen = vec![false; W * H];
+        for r in -10..10 {
+            for q in -10..10 {
+                let p = HexPos { q, r };
+                if let Some(i) = w.idx(p) {
+                    assert_eq!(w.pos(i), p, "{p:?} -> {i} did not round-trip");
+                    assert!(!seen[i], "index {i} reached by two different positions");
+                    seen[i] = true;
+                }
+            }
+        }
+        assert!(
+            seen.iter().all(|&s| s),
+            "some tiles are unreachable via idx"
+        );
+    }
+
+    #[test]
+    fn idx_rejects_out_of_bounds() {
+        let w = test_world();
+        assert_eq!(w.idx(HexPos { q: 0, r: -1 }), None);
+        assert_eq!(w.idx(HexPos { q: 0, r: H as i32 }), None);
+        assert_eq!(w.idx(HexPos { q: -100, r: 0 }), None);
+        assert_eq!(w.idx(HexPos { q: W as i32, r: 0 }), None);
     }
 }
