@@ -11,7 +11,6 @@ use world::{GenParams, Tile, World};
 struct Game {
     world: World,
     cam: HexCamera,
-    cursor_tile: HexPos,
     ui_hovered: bool,
     seed: u32,
 }
@@ -23,21 +22,16 @@ impl Game {
         Game {
             world,
             cam: HexCamera::default(),
-            cursor_tile: HexPos::default(),
             ui_hovered: false,
             seed: 0,
         }
     }
 
-    fn get_user_input(&mut self) {
+    fn get_user_input(&mut self) -> Option<Vec2>{
         if self.ui_hovered {
-            return;
+            return None;
         }
-        let cursor = self.cam.cursor_pos();
-        let h = (cursor.y / Tile::ROW_H).round() as usize;
-        let shift = if h % 2 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
-        let w = ((cursor.x - shift) / Tile::HEX_W).round() as usize;
-        self.cursor_tile = HexPos { x: w, y: h };
+        Some(self.cam.cursor_pos())
     }
 
     fn render_debug_menu(&mut self) {
@@ -126,14 +120,12 @@ impl Game {
 
     async fn game_loop(&mut self) {
         loop {
-            clear_background(BLACK);
-
             self.cam.update();
             self.cam.apply();
 
-            self.get_user_input();
+            let cursor_pos = self.get_user_input();
 
-            self.world.draw(self.cursor_tile);
+            self.world.draw(cursor_pos);
 
             set_default_camera();
             self.render_debug_menu();

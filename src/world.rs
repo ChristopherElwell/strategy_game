@@ -1,26 +1,40 @@
+use std::{collections::HashSet, vec};
+
 use macroquad::prelude::*;
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 
-use crate::pos::HexPos;
+use crate::pos::{HexDir, HexPos};
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Tile {
+pub enum TileKind {
     Ocean,
     Desert,
     Forest,
     Plains,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub struct Tile {
+    pub kind: TileKind,
+    pub group: Option<usize>,
+}
+
 impl Tile {
     pub const HEX_W: f32 = 1.732_050_8; // sqrt(3)
     pub const ROW_H: f32 = 1.5;
 
+    fn colour(self) -> Color {
+        self.kind.colour()
+    }
+}
+
+impl TileKind {
     pub fn colour(self) -> Color {
         match self {
-            Tile::Ocean => Color::from_hex(0x3a7ca5),  // calm blue
-            Tile::Desert => Color::from_hex(0xe8cf8a), // warm sand
-            Tile::Plains => Color::from_hex(0x9cc96b), // light meadow green
-            Tile::Forest => Color::from_hex(0x2f7d46), // deep green
+            TileKind::Ocean => Color::from_hex(0x3a7ca5), // calm blue
+            TileKind::Desert => Color::from_hex(0xe8cf8a), // warm sand
+            TileKind::Plains => Color::from_hex(0x9cc96b), // light meadow green
+            TileKind::Forest => Color::from_hex(0x2f7d46), // deep green
         }
     }
 }
@@ -67,15 +81,27 @@ impl Default for GenParams {
 impl GenParams {
     pub fn tile_from_stats(&self, elevation: f64, moisture: f64) -> Tile {
         if elevation <= self.sea_floor {
-            return Tile::Ocean;
+            return Tile {
+                kind: TileKind::Ocean,
+                group: None,
+            };
         }
         if moisture <= self.desert_moisture_ub {
-            return Tile::Desert;
+            return Tile {
+                kind: TileKind::Desert,
+                group: None,
+            };
         }
         if moisture <= self.plains_moisture_ub {
-            return Tile::Plains;
+            return Tile {
+                kind: TileKind::Plains,
+                group: None,
+            };
         }
-        Tile::Forest
+        Tile {
+            kind: TileKind::Forest,
+            group: None,
+        }
     }
 }
 
@@ -88,6 +114,8 @@ pub struct World {
     pub moisture_map: Fbm<Perlin>,
 
     pub params: GenParams,
+
+    groups: Vec<HashSet<HexPos>>,
 }
 
 impl World {
@@ -121,6 +149,7 @@ impl World {
                     .tile_from_stats(self.elevation(w, h), self.moisture(w, h))
             })
             .collect();
+        self.index();
     }
 
     pub fn elevation(&self, w: usize, h: usize) -> f64 {
@@ -162,32 +191,52 @@ impl World {
         let params = params.unwrap_or_default();
         let seed = seed.unwrap_or_else(rand::rand);
         World {
-            tiles: vec![Tile::Ocean; params.width * params.height],
+            tiles: vec![
+                Tile {
+                    kind: TileKind::Ocean,
+                    group: None
+                };
+                params.width * params.height
+            ],
             seed,
             elevation_map: Fbm::<Perlin>::new(seed),
             moisture_map: Fbm::<Perlin>::new(seed + 1),
             params,
+            groups: Vec::new(),
         }
     }
 
-    pub fn draw(&self, cursor_tile: HexPos) {
-        clear_background(Tile::Ocean.colour());
+    pub fn draw(&self, cursor_pos: Option<Vec2>) {
+        clear_background(TileKind::Ocean.colour());
+
+        let cursor_idx = cursor_pos.and_then(|p| self.cursor_to_idx(p));
+        let cursor_pos = cursor_idx.map(|i| self.pos(i));
+        let neighbours = cursor_pos.map(|p| p.neighbours());
+        let cursor_group = cursor_idx.map(|i| self.tiles[i].group);
 
         for h in 0..self.params.height {
             let shift = if h % 2 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
             for w in 0..self.params.width {
                 let index = h * self.params.width + w;
+                let pos = self.pos(index);
                 let tile = self.tiles[index];
-                if (tile == Tile::Ocean){
+                if tile.kind == TileKind::Ocean {
                     continue;
                 }
                 let x0 = w as f32 * Tile::HEX_W + shift;
                 let y0 = h as f32 * Tile::ROW_H;
-                let colour = if index == cursor_tile.index(self.params.width) {
+                let colour = if Some(tile.group) == cursor_group {
                     RED
+                } else if Some(index) == cursor_idx {
+                    BLUE
                 } else {
                     tile.colour()
                 };
+                // let colour = if neighbours.as_ref().is_some_and(|p| p.contains(&pos)) {
+                //     RED
+                // } else {
+                //     tile.colour()
+                // };
                 draw_hexagon(
                     x0,
                     y0,
@@ -198,6 +247,94 @@ impl World {
                     colour,
                 );
             }
+        }
+    }
+
+    pub fn idx(&self, p: HexPos) -> Option<usize> {
+        let row = p.r;
+        let col = p.q + (p.r - (p.r & 1)) / 2;
+        let (w, h) = (self.params.width as i32, self.params.height as i32);
+        if col < 0 || row < 0 || col >= w || row >= h {
+            return None;
+        }
+        Some(row as usize * self.params.width + col as usize)
+    }
+    fn pos(&self, index: usize) -> HexPos {
+        let w = (index % self.params.width) as i32;
+        let h = (index / self.params.width) as i32;
+        HexPos {
+            q: w - (h - (h & 1)) / 2,
+            r: h,
+        }
+    }
+
+    fn cursor_to_idx(&self, cursor: Vec2) -> Option<usize> {
+        if cursor.y < 0.0 || cursor.x < 0.0 {
+            return None;
+        }
+        let h = (cursor.y / Tile::ROW_H).round() as usize;
+        let shift = if h % 2 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
+        let w = ((cursor.x - shift) / Tile::HEX_W).round() as usize;
+        if w >= self.params.width || h >= self.params.height {
+            return None;
+        }
+        let idx = w + h * self.params.width;
+        if idx < self.tiles.len() {
+            Some(idx)
+        } else {
+            None
+        }
+    }
+
+    pub fn at(&self, pos: HexPos) -> Option<&Tile> {
+        let idx = self.idx(pos);
+        match idx {
+            None => None,
+            Some(p) => Some(&self.tiles[p]),
+        }
+    }
+
+    fn at_mut(&mut self, pos: HexPos) -> Option<&mut Tile> {
+        let idx = self.idx(pos);
+        match idx {
+            None => None,
+            Some(p) => Some(&mut self.tiles[p]),
+        }
+    }
+
+    pub fn index(&mut self) {
+        let mut group_idx: usize = 0;
+
+        for idx in 0..self.tiles.len() {
+            if self.tiles[idx].group.is_some() {
+                continue;
+            }
+
+            let mut set: HashSet<HexPos> = HashSet::new();
+            self.flood_search(&mut set, self.pos(idx), group_idx);
+            self.groups.push(set);
+            group_idx += 1;
+        }
+    }
+
+    fn flood_search(&mut self, set: &mut HashSet<HexPos>, root_pos: HexPos, group_id: usize) {
+        let Some(root_tile) = self.at(root_pos) else {
+            panic!();
+            return;
+        };
+        let root_kind = root_tile.kind;
+        let mut stack = vec![root_pos];
+
+        while let Some(next_pos) = stack.pop() {
+            let Some(tile) = self.at_mut(next_pos) else {
+                continue;
+            };
+            if tile.group.is_some() || tile.kind != root_kind {
+                continue;
+            }
+            set.insert(next_pos);
+            tile.group = Some(group_id);
+            stack.extend(next_pos.neighbours().iter().copied());
         }
     }
 }
