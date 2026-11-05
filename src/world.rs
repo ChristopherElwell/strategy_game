@@ -136,21 +136,22 @@ impl Default for GenParams {
             elevation_freq: 0.12,
             moisture_octs: 3,
             moisture_freq: 0.13,
-            warp_octs: 3,
-            warp_freq: 0.13,
-            warp_amp: 1.0,
+warp_octs: 2,
+warp_freq: 1.0,
+warp_amp: 0.25,
 
-            detail_octs: TileParam::new(3),
-            detail_freqs: TileParam::new(10.0),
-            detail_amps: TileParam::new(0.1),
+detail_octs: TileParam::new(2),
+detail_freqs: TileParam::new(6.0),
+detail_amps: TileParam::new(0.04),
+
+blend_radius: 1.35,
+blend_falloff: 2,
 
             island_size: 1.0,
             island_height: 0.8,
             island_falloff: 2.0,
 
-            px_per_w_unit: 8,
-            blend_radius: 1.1,
-            blend_falloff: 2,
+            px_per_w_unit: 24,
         }
     }
 }
