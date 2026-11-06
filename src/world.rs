@@ -4,94 +4,8 @@ use std::{collections::HashSet, vec};
 use macroquad::prelude::*;
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 
-use crate::pos::{HexDir, HexPos};
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum TileKind {
-    Ocean,
-    Desert,
-    Forest,
-    Plains,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub struct Tile {
-    pub kind: TileKind,
-    pub group: Option<usize>,
-}
-
-impl Tile {
-    pub const HEX_W: f32 = 1.732_050_8; // sqrt(3)
-    pub const ROW_H: f32 = 1.5;
-    pub const HEX_SIDE_LENGTH: f32 = 1.0;
-
-    fn colour(self) -> Color {
-        self.kind.colour()
-    }
-    fn highlighted(self) -> Color {
-        self.kind.highlighted()
-    }
-}
-
-impl TileKind {
-    const HIGHLIGHT_COLOUR: Color = Color::from_rgba(0xFF, 0xFF, 0xFF, 0x10);
-    const HIGHLIGHT_BORDER_COLOUR: Color = Color::from_rgba(0x00, 0x00, 0x00, 0x30);
-    pub const NUM_KINDS: usize = 4;
-    const ALL : [TileKind; Self::NUM_KINDS] = [TileKind::Ocean, TileKind::Desert, TileKind::Forest, TileKind::Plains];
-
-    pub fn colour(self) -> Color {
-        match self {
-            TileKind::Ocean => Color::from_hex(0x3a7ca5), // calm blue
-            TileKind::Desert => Color::from_hex(0xe8cf8a), // warm sand
-            TileKind::Plains => Color::from_hex(0x9cc96b), // light meadow green
-            TileKind::Forest => Color::from_hex(0x2f7d46), // deep green
-        }
-    }
-
-    pub fn highlighted(self) -> Color {
-        let base = self.colour();
-        let h = Self::HIGHLIGHT_COLOUR;
-        let a = h.a;
-        Color::new(
-            base.r * (1.0 - a) + h.r * a,
-            base.g * (1.0 - a) + h.g * a,
-            base.b * (1.0 - a) + h.b * a,
-            base.a, // base tiles are opaque, so keep that
-        )
-    }
-
-    pub fn highlighted_border(self) -> Color {
-        let base = self.colour();
-        let h = Self::HIGHLIGHT_BORDER_COLOUR;
-        let a = h.a;
-        Color::new(
-            base.r * (1.0 - a) + h.r * a,
-            base.g * (1.0 - a) + h.g * a,
-            base.b * (1.0 - a) + h.b * a,
-            base.a, // base tiles are opaque, so keep that
-        )
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub struct TileParam<T> {
-    pub params : [T; TileKind::NUM_KINDS],
-}
-
-impl<T: Clone> TileParam<T> {
-    pub fn at(&self, kind : TileKind) -> &T {
-        &self.params[kind as usize]
-    }
-    pub fn at_mut(&mut self, kind : TileKind) -> &mut T{
-        &mut self.params[kind as usize]
-    }
-    pub fn new(val: T) -> TileParam<T> {
-        TileParam {
-            params: std::array::from_fn(|_| val.clone())
-        }
-    }
-}
-
+use crate::pos::HexPos;
+use crate::tile::{Tile, TileKind, TileParam};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct GenParams {
@@ -132,26 +46,26 @@ impl Default for GenParams {
             desert_moisture_ub: -0.2,
             plains_moisture_ub: 0.2,
 
-            elevation_octs: 2,
+            elevation_octs: 1,
             elevation_freq: 0.12,
             moisture_octs: 3,
             moisture_freq: 0.13,
-warp_octs: 2,
-warp_freq: 1.0,
-warp_amp: 0.25,
+            warp_octs: 2,
+            warp_freq: 10.0,
+            warp_amp: 0.10,
 
-detail_octs: TileParam::new(2),
-detail_freqs: TileParam::new(6.0),
-detail_amps: TileParam::new(0.04),
+            detail_octs: TileParam::new(1),
+            detail_freqs: TileParam::new(15.0),
+            detail_amps: TileParam::new(0.005),
 
-blend_radius: 1.35,
-blend_falloff: 2,
+            blend_radius: 1.1,
+            blend_falloff: 2,
 
             island_size: 1.0,
             island_height: 0.8,
             island_falloff: 2.0,
 
-            px_per_w_unit: 24,
+            px_per_w_unit: 12,
         }
     }
 }
@@ -183,6 +97,11 @@ impl GenParams {
     }
 }
 
+pub struct Group {
+    kind: TileKind,
+    positions: HashSet<HexPos>,
+}
+
 pub struct World {
     tiles: Vec<Tile>,
 
@@ -196,21 +115,24 @@ pub struct World {
 
     params: GenParams,
 
-    groups: Vec<HashSet<HexPos>>,
+    groups: Vec<Group>,
 
     texture: Option<Texture2D>,
 
     draw_grid: bool,
+    selected_group: Option<usize>,
+    selected_border: Vec<Vec<Vec2>>,
 }
 
 impl World {
     const BORDER_THICKNESS: f32 = 0.02;
-    const HIGHLIGHTED_BORDER_THICKNESS: f32 = 0.1;
     const ELEVATION_SEED_OFFSET: u32 = 0;
     const MOISTURE_SEED_OFFSET: u32 = 1;
     const WARP_X_SEED_OFFSET: u32 = 2;
     const WARP_Y_SEED_OFFSET: u32 = 3;
     const DETAIL_SEED_OFFSET: u32 = 4;
+
+    const BORDER_COLOUR: Color = Color::from_rgba(0x80, 0x80, 0x80, 0x80);
 
     pub fn toggle_grid(&mut self) {
         self.draw_grid = !self.draw_grid;
@@ -288,18 +210,6 @@ impl World {
         self.moisture_map.get([x, y])
     }
 
-    fn tile_pos(w: usize, h: usize) -> (f64, f64) {
-        let shift = if h % 2 == 1 {
-            Tile::HEX_W as f64 / 2.0
-        } else {
-            0.0
-        };
-        (
-            w as f64 * Tile::HEX_W as f64 + shift,
-            h as f64 * Tile::ROW_H as f64,
-        )
-    }
-
     pub fn new(seed: Option<u32>, params: Option<GenParams>) -> Self {
         let params = params.unwrap_or_default();
         let seed = seed.unwrap_or_else(rand::rand);
@@ -316,21 +226,27 @@ impl World {
             moisture_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::MOISTURE_SEED_OFFSET)),
             warp_x_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::WARP_X_SEED_OFFSET)),
             warp_y_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::WARP_Y_SEED_OFFSET)),
-            detail_maps: TileParam::new(Fbm::<Perlin>::new(seed.wrapping_add(Self::DETAIL_SEED_OFFSET))),
+            detail_maps: TileParam::new(Fbm::<Perlin>::new(
+                seed.wrapping_add(Self::DETAIL_SEED_OFFSET),
+            )),
             params,
             groups: Vec::new(),
             texture: None,
             draw_grid: true,
+            selected_group: None,
+            selected_border: Vec::new()
         }
     }
 
-    fn get_highlight_groups(&self, cursor_pos: Option<Vec2>) -> Option<usize> {
+    fn update_highlight_groups(&mut self, cursor_pos: Option<Vec2>) {
         let cursor_idx = cursor_pos.and_then(|p| self.cursor_to_idx(p));
         let cursor_tile = cursor_idx.map(|i| self.tiles[i]);
-        if cursor_tile.is_none() || cursor_tile.unwrap().kind == TileKind::Ocean {
-            None
-        } else {
-            cursor_idx.map(|i| self.tiles[i].group)?
+        if cursor_tile.is_some() && cursor_tile.unwrap().kind != TileKind::Ocean {
+            self.selected_group = cursor_idx.and_then(|i| self.tiles[i].group);
+            let Some(group_id) = self.selected_group else {return;};
+        self.selected_border = self.get_border(group_id);
+        } else if cursor_pos.is_some() {
+            self.selected_group = None;
         }
     }
 
@@ -340,7 +256,7 @@ impl World {
         (w, h)
     }
 
-    pub fn draw(&self, cursor: Option<Vec2>) {
+    pub fn draw(&mut self, cursor: Option<Vec2>) {
         clear_background(TileKind::Ocean.colour());
         let (ww, wh) = self.world_size();
         draw_texture_ex(
@@ -356,7 +272,7 @@ impl World {
             },
         );
 
-        let hovered = self.get_highlight_groups(cursor);
+        self.update_highlight_groups(cursor);
 
         for (idx, tile) in self.tiles.iter().enumerate() {
             if tile.kind == TileKind::Ocean {
@@ -366,14 +282,8 @@ impl World {
             let pos = self.pos(idx);
             let world_pos = pos.to_world();
 
-            let colour = if tile.group.is_some() && tile.group == hovered {
-                tile.highlighted()
-            } else {
-                Color::from_rgba(0, 0, 0, 0)
-                // tile.colour()
-            };
             let border_colour = if self.draw_grid {
-                GRAY
+                Self::BORDER_COLOUR
             } else {
                 Color::from_rgba(0, 0, 0, 0)
             };
@@ -389,40 +299,13 @@ impl World {
             );
         }
 
-        for (idx, tile) in self.tiles.iter().enumerate() {
-            if tile.group.is_none() || tile.group != hovered {
-                continue;
-            }
-
-            let pos = self.pos(idx);
-            let border_col = tile.kind.highlighted_border();
-
-            for neighbour in pos
-                .neighbours()
-                .into_iter()
-                .filter(|&p| self.at(p).is_some_and(|t| t.kind != tile.kind))
-            {
-                World::draw_border(pos, neighbour, border_col);
-            }
+        let Some(group_id) = self.selected_group else {
+            return;
+        };
+        let kind = self.groups[group_id].kind;
+        for border in self.selected_border.iter() {
+            Self::draw_closed_spline(border, kind.highlighted_border());
         }
-    }
-
-    pub fn draw_border(a: HexPos, b: HexPos, col: Color) {
-        let a = a.to_world();
-        let b = b.to_world();
-        let c = (a + b) / 2.0;
-        let d = a - b;
-        let p = Vec2::new(-d.y, d.x).normalize() * Tile::HEX_SIDE_LENGTH / 2.0;
-        let l1 = c - p;
-        let l2 = c + p;
-        draw_line(
-            l1.x,
-            l1.y,
-            l2.x,
-            l2.y,
-            Self::HIGHLIGHTED_BORDER_THICKNESS,
-            col,
-        );
     }
 
     pub fn idx(&self, p: HexPos) -> Option<usize> {
@@ -480,15 +363,17 @@ impl World {
 
     pub fn index(&mut self) {
         let mut group_idx: usize = 0;
+        self.groups = Vec::new();
 
         for idx in 0..self.tiles.len() {
             if self.tiles[idx].group.is_some() {
                 continue;
             }
+            let kind = self.tiles[idx].kind;
 
             let mut set: HashSet<HexPos> = HashSet::new();
             self.flood_search(&mut set, self.pos(idx), group_idx);
-            self.groups.push(set);
+            self.groups.push(Group {kind, positions: set});
             group_idx += 1;
         }
     }

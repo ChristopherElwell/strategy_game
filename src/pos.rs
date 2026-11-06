@@ -1,8 +1,8 @@
 use std::{collections::HashSet, ops::Add};
 use macroquad::prelude::*;
-use crate::world::Tile;
+use crate::tile::Tile;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum HexDir {
     E,
     W,
@@ -13,14 +13,36 @@ pub enum HexDir {
 }
 
 impl HexDir {
-    const ALL: [HexDir; 6] = [
+    pub const ALL: [HexDir; 6] = [
         HexDir::E,
-        HexDir::W,
         HexDir::NE,
         HexDir::NW,
-        HexDir::SE,
+        HexDir::W,
         HexDir::SW,
+        HexDir::SE,
     ];
+
+    pub fn step_ccw(&self) -> HexDir {
+        match self {
+            HexDir::E => HexDir::NE,
+            HexDir::W => HexDir::SW,
+            HexDir::NE => HexDir::NW,
+            HexDir::NW => HexDir::W,
+            HexDir::SE => HexDir::E,
+            HexDir::SW => HexDir::SE,
+        }
+    }
+
+    pub fn step_cw(&self) -> HexDir {
+        match self {
+            HexDir::E => HexDir::SE,
+            HexDir::W => HexDir::NW,
+            HexDir::NE => HexDir::E,
+            HexDir::NW => HexDir::NE,
+            HexDir::SE => HexDir::SW,
+            HexDir::SW => HexDir::W,
+        }
+    }
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
