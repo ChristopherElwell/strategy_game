@@ -2,7 +2,7 @@ mod rendering;
 use std::{collections::HashSet, vec};
 
 use macroquad::prelude::*;
-use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
+use noise::{Fbm, MultiFractal, NoiseFn, Perlin, RidgedMulti};
 
 use crate::pos::HexPos;
 use crate::tile::{Tile, TileKind, TileParam};
@@ -13,16 +13,26 @@ pub struct GenParams {
     pub width: usize,
 
     pub sea_floor: f64,
+    pub mountain_elevation_lb: f64,
+    pub tundra_temp_ub: f64,
+    pub desert_temp_lb: f64,
     pub desert_moisture_ub: f64,
     pub plains_moisture_ub: f64,
 
     pub elevation_octs: usize,
     pub elevation_freq: f64,
+    
+    pub ridge_octs: usize,
+    pub ridge_freq: f64,
+pub ridge_amp: f64,
+
     pub moisture_octs: usize,
     pub moisture_freq: f64,
     pub warp_octs: usize,
     pub warp_freq: f64,
     pub warp_amp: f64,
+    pub temp_octs: usize,
+    pub temp_freq: f64,
 
     pub detail_octs: TileParam<usize>,
     pub detail_freqs: TileParam<f64>,
@@ -42,14 +52,27 @@ impl Default for GenParams {
         GenParams {
             height: 50,
             width: 50,
+
             sea_floor: 0.0,
+            mountain_elevation_lb: 0.85,
+
+            tundra_temp_ub: -0.3,
+            desert_temp_lb: 0.3,
+
             desert_moisture_ub: -0.2,
             plains_moisture_ub: 0.2,
 
             elevation_octs: 1,
             elevation_freq: 0.12,
+
+            ridge_octs: 2,
+            ridge_amp: 0.5,
+            ridge_freq: 0.13,
+
             moisture_octs: 3,
             moisture_freq: 0.13,
+            temp_octs: 3,
+            temp_freq: 0.13,
             warp_octs: 2,
             warp_freq: 10.0,
             warp_amp: 0.10,
@@ -71,29 +94,23 @@ impl Default for GenParams {
 }
 
 impl GenParams {
-    pub fn tile_from_stats(&self, elevation: f64, moisture: f64) -> Tile {
-        if elevation <= self.sea_floor {
-            return Tile {
-                kind: TileKind::Ocean,
-                group: None,
-            };
-        }
-        if moisture <= self.desert_moisture_ub {
-            return Tile {
-                kind: TileKind::Desert,
-                group: None,
-            };
-        }
-        if moisture <= self.plains_moisture_ub {
-            return Tile {
-                kind: TileKind::Plains,
-                group: None,
-            };
-        }
-        Tile {
-            kind: TileKind::Forest,
-            group: None,
-        }
+    pub fn tile_from_stats(&self, elevation: f64, moisture: f64, temp: f64) -> Tile {
+        let kind = if elevation <= self.sea_floor {
+            TileKind::Ocean
+        } else if elevation >= self.mountain_elevation_lb {
+            TileKind::Mountain
+        } else if temp <= self.tundra_temp_ub {
+            TileKind::Tundra
+        } else if moisture <= self.desert_moisture_ub
+            || (temp >= self.desert_temp_lb && moisture <= self.plains_moisture_ub)
+        {
+            TileKind::Desert
+        } else if moisture <= self.plains_moisture_ub {
+            TileKind::Plains
+        } else {
+            TileKind::Forest
+        };
+        Tile { kind, group: None }
     }
 }
 
@@ -108,7 +125,9 @@ pub struct World {
     seed: u32,
 
     elevation_map: Fbm<Perlin>,
+    ridge_map: RidgedMulti<Perlin>,
     moisture_map: Fbm<Perlin>,
+    temp_map: Fbm<Perlin>,
     warp_x_map: Fbm<Perlin>,
     warp_y_map: Fbm<Perlin>,
     detail_maps: TileParam<Fbm<Perlin>>,
@@ -127,12 +146,30 @@ pub struct World {
 impl World {
     const BORDER_THICKNESS: f32 = 0.02;
     const ELEVATION_SEED_OFFSET: u32 = 0;
-    const MOISTURE_SEED_OFFSET: u32 = 1;
-    const WARP_X_SEED_OFFSET: u32 = 2;
-    const WARP_Y_SEED_OFFSET: u32 = 3;
-    const DETAIL_SEED_OFFSET: u32 = 4;
+    const RIDGE_SEED_OFFSET: u32 = 1;
+    const MOISTURE_SEED_OFFSET: u32 = 2;
+    const WARP_X_SEED_OFFSET: u32 = 3;
+    const WARP_Y_SEED_OFFSET: u32 = 4;
+    const DETAIL_SEED_OFFSET: u32 = 5;
+    const TEMP_SEED_OFFSET: u32 = 6;
 
     const BORDER_COLOUR: Color = Color::from_rgba(0x80, 0x80, 0x80, 0x80);
+
+    pub fn groups(&self) -> &Vec<Group>{
+        &self.groups
+    }
+
+    pub fn get_stats(&self) -> (TileParam<usize>, TileParam<usize>){
+        let mut sums = TileParam::new(0usize);
+        let mut maxes = TileParam::new(0usize);
+        for group in self.groups.iter() {
+            let len = group.positions.iter().len();
+            *sums.at_mut(group.kind) += len;
+                let m = maxes.at_mut(group.kind);
+            *m = (*m).max(len);
+        }
+        (sums,maxes)
+    }
 
     pub fn toggle_grid(&mut self) {
         self.draw_grid = !self.draw_grid;
@@ -158,9 +195,18 @@ impl World {
                 .set_frequency(self.params.elevation_freq)
                 .set_lacunarity(2.0)
                 .set_persistence(0.5);
+        self.ridge_map =
+            RidgedMulti::<Perlin>::new(self.seed.wrapping_add(Self::RIDGE_SEED_OFFSET))
+                .set_octaves(self.params.ridge_octs)
+                .set_frequency(self.params.ridge_freq);
         self.moisture_map = Fbm::<Perlin>::new(self.seed.wrapping_add(Self::MOISTURE_SEED_OFFSET))
             .set_octaves(self.params.moisture_octs)
             .set_frequency(self.params.moisture_freq)
+            .set_lacunarity(2.0)
+            .set_persistence(0.5);
+        self.temp_map = Fbm::<Perlin>::new(self.seed.wrapping_add(Self::TEMP_SEED_OFFSET))
+            .set_octaves(self.params.temp_octs)
+            .set_frequency(self.params.temp_freq)
             .set_lacunarity(2.0)
             .set_persistence(0.5);
 
@@ -169,7 +215,7 @@ impl World {
             .map(|idx| {
                 let pos = self.pos(idx);
                 self.params
-                    .tile_from_stats(self.elevation(pos), self.moisture(pos))
+                    .tile_from_stats(self.elevation(pos), self.moisture(pos), self.temp(pos))
             })
             .collect();
         self.index();
@@ -195,8 +241,9 @@ impl World {
         let d = (((x - cx).powi(2) + (y - cy).powi(2)).sqrt() / radius).min(1.0);
         let mask = 1.0 - d.powf(self.params.island_falloff); // 1 center, 0 at radius and beyond
 
-        let noise = self.elevation_map.get([x, y]);
-        noise + self.params.island_height * (mask - 0.5) * 2.0
+        let elevation_noise = self.elevation_map.get([x, y]);
+        let ridge_noise = self.params.ridge_amp * (self.ridge_map.get([x, y]));
+        elevation_noise + ridge_noise + self.params.island_height * (mask - 0.5) * 2.0
     }
 
     pub fn moisture(&self, pos: HexPos) -> f64 {
@@ -206,8 +253,19 @@ impl World {
         self.moisture_world_pos(x, y)
     }
 
+    pub fn temp(&self, pos: HexPos) -> f64 {
+        let world_pos = pos.to_world();
+        let x = world_pos.x as f64;
+        let y = world_pos.y as f64;
+        self.temp_world_pos(x, y)
+    }
+
     pub fn moisture_world_pos(&self, x: f64, y: f64) -> f64 {
         self.moisture_map.get([x, y])
+    }
+
+    pub fn temp_world_pos(&self, x: f64, y: f64) -> f64 {
+        self.temp_map.get([x, y])
     }
 
     pub fn new(seed: Option<u32>, params: Option<GenParams>) -> Self {
@@ -223,7 +281,9 @@ impl World {
             ],
             seed,
             elevation_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::ELEVATION_SEED_OFFSET)),
+            ridge_map: RidgedMulti::<Perlin>::new(seed.wrapping_add(Self::ELEVATION_SEED_OFFSET)),
             moisture_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::MOISTURE_SEED_OFFSET)),
+            temp_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::TEMP_SEED_OFFSET)),
             warp_x_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::WARP_X_SEED_OFFSET)),
             warp_y_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::WARP_Y_SEED_OFFSET)),
             detail_maps: TileParam::new(Fbm::<Perlin>::new(
@@ -234,7 +294,7 @@ impl World {
             texture: None,
             draw_grid: true,
             selected_group: None,
-            selected_border: Vec::new()
+            selected_border: Vec::new(),
         }
     }
 
@@ -243,8 +303,10 @@ impl World {
         let cursor_tile = cursor_idx.map(|i| self.tiles[i]);
         if cursor_tile.is_some() && cursor_tile.unwrap().kind != TileKind::Ocean {
             self.selected_group = cursor_idx.and_then(|i| self.tiles[i].group);
-            let Some(group_id) = self.selected_group else {return;};
-        self.selected_border = self.get_border(group_id);
+            let Some(group_id) = self.selected_group else {
+                return;
+            };
+            self.selected_border = self.get_border(group_id);
         } else if cursor_pos.is_some() {
             self.selected_group = None;
         }
@@ -373,7 +435,10 @@ impl World {
 
             let mut set: HashSet<HexPos> = HashSet::new();
             self.flood_search(&mut set, self.pos(idx), group_idx);
-            self.groups.push(Group {kind, positions: set});
+            self.groups.push(Group {
+                kind,
+                positions: set,
+            });
             group_idx += 1;
         }
     }

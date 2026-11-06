@@ -3,11 +3,11 @@ use macroquad::prelude::*;
 
 mod camera;
 mod pos;
-mod world;
 mod tile;
+mod world;
 use camera::HexCamera;
-use world::{World};
-use tile::{TileKind};
+use tile::{TileKind, TileParam};
+use world::World;
 
 struct Game {
     world: World,
@@ -56,6 +56,24 @@ impl Game {
                     .changed();
                 changed |= ui
                     .add(
+                        egui::Slider::new(&mut params.mountain_elevation_lb, -1.0..=1.0)
+                            .text("Mountain Elevation LB"),
+                    )
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut params.tundra_temp_ub, -1.0..=1.0)
+                            .text("Tundra Temp UB"),
+                    )
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut params.desert_temp_lb, -1.0..=1.0)
+                            .text("Desert Temp LB"),
+                    )
+                    .changed();
+                changed |= ui
+                    .add(
                         egui::Slider::new(&mut params.desert_moisture_ub, -1.0..=1.0)
                             .text("desert moisture ub"),
                     )
@@ -78,6 +96,23 @@ impl Game {
                             .text("frequency"),
                     )
                     .changed();
+                ui.separator();
+                ui.heading("Ridge noise");
+                changed |= ui
+                    .add(egui::Slider::new(&mut params.ridge_octs, 1..=10).text("octaves"))
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut params.ridge_freq, 0.005..=0.5)
+                            .text("frequency"),
+                    )
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut params.ridge_amp, 0.005..=0.5)
+                            .text("Amplitude"),
+                    )
+                    .changed();
 
                 ui.separator();
                 ui.heading("Moisture noise");
@@ -88,6 +123,15 @@ impl Game {
                     .add(
                         egui::Slider::new(&mut params.moisture_freq, 0.005..=0.5).text("frequency"),
                     )
+                    .changed();
+
+                ui.separator();
+                ui.heading("Temperature noise");
+                changed |= ui
+                    .add(egui::Slider::new(&mut params.temp_octs, 1..=10).text("octaves"))
+                    .changed();
+                changed |= ui
+                    .add(egui::Slider::new(&mut params.temp_freq, 0.005..=0.5).text("frequency"))
                     .changed();
 
                 ui.separator();
@@ -239,8 +283,9 @@ impl Game {
             });
 
             hovered = ctx.is_pointer_over_area() || ctx.wants_pointer_input();
+            let (sums, maxes) = self.world.get_stats();
+            self.stats_ui(ctx, &sums, &maxes);
         });
-
         self.ui_hovered = hovered;
         self.world.set_params(&params);
 
@@ -248,6 +293,53 @@ impl Game {
             self.seed += 1;
             self.world.generate(Some(self.seed));
         }
+        if is_key_pressed(KeyCode::Enter) {
+            self.world.generate(Some(self.seed));
+        }
+    }
+
+    fn colour32(c: macroquad::color::Color) -> egui::Color32 {
+        egui::Color32::from_rgb(
+            (c.r * 255.0) as u8,
+            (c.g * 255.0) as u8,
+            (c.b * 255.0) as u8,
+        )
+    }
+
+    pub fn stats_ui(&self, ctx: &egui::Context, sums: &TileParam<usize>, maxes: &TileParam<usize>) {
+        let total: usize = TileKind::ALL.iter().map(|&k| *sums.at(k)).sum();
+
+        egui::Window::new("World stats").show(ctx, |ui| {
+            egui::Grid::new("stats_grid")
+                .striped(true)
+                .num_columns(4)
+                .show(ui, |ui| {
+                    ui.strong("Biome");
+                    ui.strong("Tiles");
+                    ui.strong("Share");
+                    ui.strong("Largest group");
+                    ui.end_row();
+
+                    for kind in TileKind::ALL {
+                        let sum = *sums.at(kind);
+                        let share = if total > 0 {
+                            sum as f32 * 100.0 / total as f32
+                        } else {
+                            0.0
+                        };
+
+                        ui.colored_label(Self::colour32(kind.colour()), format!("{kind:?}"));
+                        ui.label(sum.to_string());
+                        ui.label(format!("{share:.1}%"));
+                        ui.label(maxes.at(kind).to_string());
+                        ui.end_row();
+                    }
+
+                    ui.strong("Total");
+                    ui.strong(total.to_string());
+                    ui.end_row();
+                });
+        });
     }
 
     async fn game_loop(&mut self) {
@@ -267,7 +359,6 @@ impl Game {
         }
     }
 }
-
 #[macroquad::main("Main")]
 async fn main() {
     let mut game = Game::init();
