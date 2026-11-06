@@ -12,19 +12,14 @@ pub struct GenParams {
     pub height: usize,
     pub width: usize,
 
-    pub sea_floor: f64,
-    pub mountain_elevation_lb: f64,
-    pub tundra_temp_ub: f64,
-    pub desert_temp_lb: f64,
-    pub desert_moisture_ub: f64,
-    pub plains_moisture_ub: f64,
+    pub biome_vecs: TileParam<Vec3>,
 
     pub elevation_octs: usize,
     pub elevation_freq: f64,
-    
+
     pub ridge_octs: usize,
     pub ridge_freq: f64,
-pub ridge_amp: f64,
+    pub ridge_amp: f64,
 
     pub moisture_octs: usize,
     pub moisture_freq: f64,
@@ -53,26 +48,28 @@ impl Default for GenParams {
             height: 50,
             width: 50,
 
-            sea_floor: 0.0,
-            mountain_elevation_lb: 0.85,
-
-            tundra_temp_ub: -0.3,
-            desert_temp_lb: 0.3,
-
-            desert_moisture_ub: -0.2,
-            plains_moisture_ub: 0.2,
+            biome_vecs: TileParam {
+                params: [
+                    vec3(0.0, 0.5, 0.50),  // Ocean
+                    vec3(0.25, 0.05, 0.90),  // Desert
+                    vec3(0.45, 0.80, 0.65),  // Forest
+                    vec3(0.70, 0.40, 0.70), // Plains
+                    vec3(1.00, 0.45, 0.35), // Mountain
+                    vec3(0.85, 0.35, 0.05), // Tundra
+                ],
+            },
 
             elevation_octs: 1,
-            elevation_freq: 0.12,
+            elevation_freq: 0.04,
 
             ridge_octs: 2,
             ridge_amp: 0.5,
-            ridge_freq: 0.13,
+            ridge_freq: 0.03,
 
-            moisture_octs: 3,
+            moisture_octs: 2,
             moisture_freq: 0.13,
-            temp_octs: 3,
-            temp_freq: 0.13,
+            temp_octs: 2,
+            temp_freq: 0.05,
             warp_octs: 2,
             warp_freq: 10.0,
             warp_amp: 0.10,
@@ -90,27 +87,6 @@ impl Default for GenParams {
 
             px_per_w_unit: 12,
         }
-    }
-}
-
-impl GenParams {
-    pub fn tile_from_stats(&self, elevation: f64, moisture: f64, temp: f64) -> Tile {
-        let kind = if elevation <= self.sea_floor {
-            TileKind::Ocean
-        } else if elevation >= self.mountain_elevation_lb {
-            TileKind::Mountain
-        } else if temp <= self.tundra_temp_ub {
-            TileKind::Tundra
-        } else if moisture <= self.desert_moisture_ub
-            || (temp >= self.desert_temp_lb && moisture <= self.plains_moisture_ub)
-        {
-            TileKind::Desert
-        } else if moisture <= self.plains_moisture_ub {
-            TileKind::Plains
-        } else {
-            TileKind::Forest
-        };
-        Tile { kind, group: None }
     }
 }
 
@@ -155,20 +131,36 @@ impl World {
 
     const BORDER_COLOUR: Color = Color::from_rgba(0x80, 0x80, 0x80, 0x80);
 
-    pub fn groups(&self) -> &Vec<Group>{
+    pub fn groups(&self) -> &Vec<Group> {
         &self.groups
     }
 
-    pub fn get_stats(&self) -> (TileParam<usize>, TileParam<usize>){
+    pub fn get_biome(&self, biome_vec: Vec3) -> TileKind {
+        let mut biome = TileKind::Ocean;
+        let mut min_dist = f32::MAX;
+        for kind in TileKind::ALL.iter() {
+            if *kind == TileKind::Ocean {
+                continue;
+            }
+            let dist = (*self.params.biome_vecs.at(*kind) - biome_vec).length();
+            if dist < min_dist {
+                biome = *kind;
+                min_dist = dist;
+            }
+        }
+        biome
+    }
+
+    pub fn get_stats(&self) -> (TileParam<usize>, TileParam<usize>) {
         let mut sums = TileParam::new(0usize);
         let mut maxes = TileParam::new(0usize);
         for group in self.groups.iter() {
             let len = group.positions.iter().len();
             *sums.at_mut(group.kind) += len;
-                let m = maxes.at_mut(group.kind);
+            let m = maxes.at_mut(group.kind);
             *m = (*m).max(len);
         }
-        (sums,maxes)
+        (sums, maxes)
     }
 
     pub fn toggle_grid(&mut self) {
@@ -189,6 +181,12 @@ impl World {
             None => self.seed,
         };
 
+        self.fill_tiles();
+        self.index();
+        self.build_text();
+    }
+
+    pub fn fill_tiles(&mut self) {
         self.elevation_map =
             Fbm::<Perlin>::new(self.seed.wrapping_add(Self::ELEVATION_SEED_OFFSET))
                 .set_octaves(self.params.elevation_octs)
@@ -211,15 +209,60 @@ impl World {
             .set_persistence(0.5);
 
         let n_tiles = self.params.width * self.params.height;
-        self.tiles = (0..n_tiles)
-            .map(|idx| {
-                let pos = self.pos(idx);
-                self.params
-                    .tile_from_stats(self.elevation(pos), self.moisture(pos), self.temp(pos))
-            })
-            .collect();
-        self.index();
-        self.build_text();
+        let mut r_vals = Vec::with_capacity(n_tiles);
+        let mut m_vals = Vec::with_capacity(n_tiles);
+        let mut t_vals = Vec::with_capacity(n_tiles);
+        let mut indices = Vec::with_capacity(n_tiles);
+        for idx in 0..n_tiles {
+            let pos = self.pos(idx);
+            if self.elevation(pos) < 0.0 {
+                continue;
+            }
+            r_vals.push(self.ridge(pos));
+            m_vals.push(self.moisture(pos));
+            t_vals.push(self.temp(pos));
+            indices.push(idx);
+        }
+        let e_norm = Self::rank_normalize(&r_vals);
+        let m_norm = Self::rank_normalize(&m_vals);
+        let t_norm = Self::rank_normalize(&t_vals);
+
+        self.tiles = vec![Tile{kind: TileKind::Ocean, group: None}; n_tiles];
+        for (r, m, t, p) in e_norm
+            .iter()
+            .zip(m_norm.iter())
+            .zip(t_norm.iter())
+            .zip(indices.iter())
+            .map(|(((e, m), t), p)| (e, m, t, p))
+        {
+            self.tiles[*p] = Tile {
+                kind: self.get_biome(Vec3::new(*r as f32, *m as f32, *t as f32)),
+                group: None,
+            };
+        }
+    }
+
+    pub fn rank_normalize(vec: &[f64]) -> Vec<f64> {
+        let n = vec.len();
+        let mut indices: Vec<usize> = (0..n).collect();
+        indices.sort_by(|a, b| vec[*a].total_cmp(&vec[*b]));
+        let mut ranks = vec![0.0; n];
+        let mut i = 0;
+        let denom = n.saturating_sub(1).max(1) as f64;
+        while i < n {
+            let mut j = i + 1;
+            let idx = indices[i];
+            while j < n && vec[idx] == vec[indices[j]] {
+                j += 1;
+            }
+            let avg_rank = ((i + (j - 1)) as f64) / 2.0;
+            let avg_rank_norm = avg_rank / denom;
+            for k in i..j {
+                ranks[indices[k]] = avg_rank_norm;
+            }
+            i = j;
+        }
+        ranks
     }
 
     pub fn elevation(&self, pos: HexPos) -> f64 {
@@ -242,10 +285,15 @@ impl World {
         let mask = 1.0 - d.powf(self.params.island_falloff); // 1 center, 0 at radius and beyond
 
         let elevation_noise = self.elevation_map.get([x, y]);
-        let ridge_noise = self.params.ridge_amp * (self.ridge_map.get([x, y]));
-        elevation_noise + ridge_noise + self.params.island_height * (mask - 0.5) * 2.0
+        elevation_noise + self.params.island_height * (mask - 0.5) * 2.0
     }
 
+    pub fn ridge(&self, pos: HexPos) -> f64 {
+        let world_pos = pos.to_world();
+        let x = world_pos.x as f64;
+        let y = world_pos.y as f64;
+        self.ridge_world_pos(x, y)
+    }
     pub fn moisture(&self, pos: HexPos) -> f64 {
         let world_pos = pos.to_world();
         let x = world_pos.x as f64;
@@ -258,6 +306,10 @@ impl World {
         let x = world_pos.x as f64;
         let y = world_pos.y as f64;
         self.temp_world_pos(x, y)
+    }
+
+    pub fn ridge_world_pos(&self, x: f64, y: f64) -> f64 {
+        self.ridge_map.get([x, y])
     }
 
     pub fn moisture_world_pos(&self, x: f64, y: f64) -> f64 {
@@ -425,6 +477,8 @@ impl World {
 
     pub fn index(&mut self) {
         let mut group_idx: usize = 0;
+        self.selected_group = None;
+        self.selected_border = Vec::new();
         self.groups = Vec::new();
 
         for idx in 0..self.tiles.len() {

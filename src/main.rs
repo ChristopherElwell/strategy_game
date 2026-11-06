@@ -50,40 +50,6 @@ impl Game {
         egui_macroquad::ui(|ctx| {
             egui::Window::new("World gen").show(ctx, |ui| {
                 ui.label(format!("FPS: {}", get_fps()));
-                ui.heading("Biome thresholds");
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.sea_floor, -1.0..=1.0).text("sea floor"))
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.mountain_elevation_lb, -1.0..=1.0)
-                            .text("Mountain Elevation LB"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.tundra_temp_ub, -1.0..=1.0)
-                            .text("Tundra Temp UB"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.desert_temp_lb, -1.0..=1.0)
-                            .text("Desert Temp LB"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.desert_moisture_ub, -1.0..=1.0)
-                            .text("desert moisture ub"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.plains_moisture_ub, -1.0..=1.0)
-                            .text("plains moisture ub"),
-                    )
-                    .changed();
 
                 ui.separator();
                 ui.heading("Elevation noise");
@@ -109,7 +75,7 @@ impl Game {
                     .changed();
                 changed |= ui
                     .add(
-                        egui::Slider::new(&mut params.ridge_amp, 0.005..=0.5)
+                        egui::Slider::new(&mut params.ridge_amp, 0.005..=3.0)
                             .text("Amplitude"),
                     )
                     .changed();
