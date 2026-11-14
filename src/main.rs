@@ -7,7 +7,7 @@ mod terrain_noise;
 mod tile;
 mod world;
 use camera::HexCamera;
-use terrain_noise::{NoiseParams};
+use terrain_noise::NoiseParams;
 use tile::{TileKind, TileParam};
 use world::World;
 
@@ -55,6 +55,7 @@ impl Game {
             egui::Window::new("World gen")
                 .default_width(520.0)
                 .default_open(false)
+                .resizable(false)
                 .show(ctx, |ui| {
                     ui.label(format!("FPS: {}", get_fps()));
                     ui.separator();
@@ -64,33 +65,14 @@ impl Game {
                         {
                             let ui = &mut cols[0];
 
-                            changed |= params.elevation_params.ui(
-                                ui,
-                                "Elevation noise",
-                            );
-                            changed |= params.ridge_params.ui(
-                                ui,
-                                "Ridge noise",
-                            );
-                            changed |= params.moisture_params.ui(
-                                ui,
-                                "Moisture noise",
-                            );
-                            changed |= params.temperature_params.ui(
-                                ui,
-                                "Temperature noise",
-                            );
-                            changed |= params.warp_params.ui(
-                                ui,
-                                "Warp noise",
-                            );
-                            changed |= params.grain_params.ui(
-                                ui,
-                                "Grain noise",
-                            );
-                        ui.separator();
-                        egui::CollapsingHeader::new("World Size")
-                            .show(ui, |ui| {
+                            changed |= params.elevation_params.ui(ui, "Elevation noise");
+                            changed |= params.ridge_params.ui(ui, "Ridge noise");
+                            changed |= params.moisture_params.ui(ui, "Moisture noise");
+                            changed |= params.temperature_params.ui(ui, "Temperature noise");
+                            changed |= params.warp_params.ui(ui, "Warp noise");
+                            changed |= params.grain_params.ui(ui, "Grain noise");
+                            ui.separator();
+                            egui::CollapsingHeader::new("World Size").show(ui, |ui| {
                                 changed |= ui
                                     .add(
                                         egui::Slider::new(&mut params.width, 10..=100)
@@ -105,8 +87,7 @@ impl Game {
                                     .changed();
                             });
 
-                        egui::CollapsingHeader::new("Texture")
-                            .show(ui, |ui| {
+                            egui::CollapsingHeader::new("Texture").show(ui, |ui| {
                                 changed |= ui
                                     .add(
                                         egui::Slider::new(&mut params.px_per_w_unit, 2..=128)
@@ -121,10 +102,10 @@ impl Game {
                             let ui = &mut cols[1];
                             egui::ScrollArea::vertical().show(ui, |ui| {
                                 for kind in TileKind::ALL {
-                                    changed |= params.biome_detail_params.at_mut(kind).ui(
-                                        ui,
-                                        &kind.to_string(),
-                                    );
+                                    changed |= params
+                                        .biome_detail_params
+                                        .at_mut(kind)
+                                        .ui(ui, &kind.to_string());
                                 }
                             });
                         }
@@ -132,14 +113,15 @@ impl Game {
                 });
         });
         self.ui_hovered = hovered;
-        self.world.set_params(&params);
 
         if is_key_pressed(KeyCode::Space) {
             self.seed += 1;
             self.world.generate(Some(self.seed));
+            self.world.set_params(&params);
         }
         if is_key_pressed(KeyCode::Enter) {
             self.world.generate(Some(self.seed));
+            self.world.set_params(&params);
         }
     }
 
@@ -188,6 +170,7 @@ impl Game {
     }
 
     async fn game_loop(&mut self) {
+        let mut params = self.world.params().clone();
         loop {
             self.cam.update();
             self.cam.apply();
@@ -198,6 +181,7 @@ impl Game {
 
             set_default_camera();
             self.render_debug_menu();
+            draw_rectangle(10.0, 10.0, 30.0, 30.0, Color::new(0.0,0.0,0.0,0.0));
             egui_macroquad::draw();
 
             next_frame().await
@@ -209,7 +193,7 @@ fn window_conf() -> Conf {
     Conf {
         window_title: "Hex Game".to_owned(),
         window_width: 1280,
-        window_height:720,
+        window_height: 720,
         ..Default::default()
     }
 }
