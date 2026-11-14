@@ -31,16 +31,18 @@ impl World {
         );
 
         img.get_image_data_mut()
-            .par_iter_mut()
+            .par_chunks_mut(text_width)
             .enumerate()
             .for_each_init(
                 || TerrainNoises::new(seed, params),
-                |noises, (idx, pixel)| {
-                    let px = idx % text_width;
-                    let py = idx / text_width;
-                    let colour = self
-                        .colour_at_world(noises, Vec2::new(px as f32 / scale, py as f32 / scale));
-                    *pixel = colour.into();
+                |noises, (py, row)| {
+                    for (px, pixel) in row.iter_mut().enumerate() {
+                        let colour = self.colour_at_world(
+                            noises,
+                            Vec2::new(px as f32 / scale, py as f32 / scale),
+                        );
+                        *pixel = colour.into();
+                    }
                 },
             );
         img

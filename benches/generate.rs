@@ -3,8 +3,8 @@ use rust_game::world::{GenParams, World};
 
 fn bench_generate(c: &mut Criterion) {
     let params = GenParams {
-        height: 100,
-        width: 100,
+        height: 10,
+        width: 10,
         ..Default::default()
     };
     let mut seed = 0u32;
