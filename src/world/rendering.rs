@@ -2,6 +2,8 @@ use std::collections::HashSet;
 
 use super::World;
 use crate::pos::{HexDir, HexPos};
+use crate::terrain_noise::NoiseSeedOffset::Moisture;
+use crate::terrain_noise::TerrainNoises;
 use crate::world::TileKind;
 use macroquad::prelude::*;
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
@@ -9,59 +11,48 @@ use rayon::prelude::*;
 
 impl World {
     const HIGHLIGHTED_BORDER_THICKNESS: f32 = 0.1;
-    const SPLINE_STEPS: usize = 16;
+    const SPLINE_STEPS: usize = 8;
 
-    pub fn build_text(&mut self) {
-        self.warp_x_map = Fbm::<Perlin>::new(self.seed.wrapping_add(Self::WARP_X_SEED_OFFSET))
-            .set_octaves(self.params.warp_octs)
-            .set_frequency(self.params.warp_freq)
-            .set_lacunarity(2.0)
-            .set_persistence(0.5);
-        self.warp_y_map = Fbm::<Perlin>::new(self.seed.wrapping_add(Self::WARP_Y_SEED_OFFSET))
-            .set_octaves(self.params.warp_octs)
-            .set_frequency(self.params.warp_freq)
-            .set_lacunarity(2.0)
-            .set_persistence(0.5);
-        for kind in TileKind::ALL {
-            *self.detail_maps.at_mut(kind) =
-                Fbm::<Perlin>::new(self.seed.wrapping_add(Self::DETAIL_SEED_OFFSET))
-                    .set_octaves(*self.params.detail_octs.at(kind))
-                    .set_frequency(*self.params.detail_freqs.at(kind))
-                    .set_lacunarity(2.0)
-                    .set_persistence(0.5);
-        }
-
+    pub fn build_text(&self) -> Texture2D {
         let (world_width, world_height) = self.world_size();
         let text_width = (world_width * self.params.px_per_w_unit as f32).ceil() as usize;
         let text_height = (world_height * self.params.px_per_w_unit as f32).ceil() as usize;
+        let scale = self.params.px_per_w_unit as f32;
+        let params = &self.params;
+        let this = self;
+        let seed = self.seed;
 
         let mut img = Image::gen_image_color(
             text_width as u16,
             text_height as u16,
             TileKind::Ocean.colour(),
         );
+
         img.get_image_data_mut()
             .par_iter_mut()
             .enumerate()
-            .for_each(|(idx, pixel)| {
-                let px = idx % text_width;
-                let py = idx / text_width;
-                let colour = self.colour_at_world(
-                    px as f64 / self.params.px_per_w_unit as f64,
-                    py as f64 / self.params.px_per_w_unit as f64,
-                );
-                *pixel = colour.into();
-            });
+            .for_each_init(
+                || TerrainNoises::new(seed, params),
+                |noises, (idx, pixel)| {
+                    let px = idx % text_width;
+                    let py = idx / text_width;
+                    let colour = self
+                        .colour_at_world(&noises, Vec2::new(px as f32 / scale, py as f32 / scale));
+                    *pixel = colour.into();
+                },
+            );
+
         let tex = Texture2D::from_image(&img);
         tex.set_filter(FilterMode::Nearest);
-        self.texture = Some(tex);
+        tex
     }
 
-    fn colour_at_world(&self, x: f64, y: f64) -> Color {
-        let warped_w = Vec2::new(
-            (x + self.params.warp_amp * self.warp_x_map.get([x, y])) as f32,
-            (y + self.params.warp_amp * self.warp_y_map.get([x, y])) as f32,
-        );
+    fn colour_at_world(&self, noises: &TerrainNoises, pos: Vec2) -> Color {
+        let warped_w = pos
+            + Vec2::new(
+                (noises.warp_x.amp * noises.warp_x.get(pos)) as f32,
+                (noises.warp_y.amp * noises.warp_y.get(pos)) as f32,
+            );
         let warped_h = HexPos::from_world(warped_w);
 
         let mut sum = [0.0f32; 3];
@@ -82,13 +73,95 @@ impl World {
         }
 
         let root_kind = self.at(warped_h).map_or(TileKind::Ocean, |t| t.kind);
+        self.detail_at_world(noises, root_kind, warped_w)
+    }
 
-        let detail = (self.params.detail_amps.at(root_kind)
-            * self.detail_maps.at(root_kind).get([x, y])) as f32;
-        let r = (sum[0] / total + detail).clamp(0.0, 1.0);
-        let g = (sum[1] / total + detail).clamp(0.0, 1.0);
-        let b = (sum[2] / total + detail).clamp(0.0, 1.0);
-        Color::new(r, g, b, 1.0)
+    fn detail_at_world(&self, noises: &TerrainNoises, kind: TileKind, pos: Vec2) -> Color {
+        let noise = noises.biome_detail.at(kind);
+        let n = noise.get(pos);
+        let base = kind.colour();
+        let detail = kind.detail_colour();
+        let over_th = noise.threshold(pos);
+        match kind {
+            TileKind::Ocean => {
+                let elevation = self.elevation_from_world(noises, pos);
+                let e_n = n * 0.2 + elevation * 0.8;
+                let e_n_norm = e_n * 0.5 + 0.5;
+                let bright_detail = mix(detail, Color::from_hex(0xA4CCBD), elevation * 0.25 + 0.25);
+                mix(base, bright_detail, e_n_norm)
+            }
+            TileKind::Desert => {
+                let r = base.r.lerp(detail.r, n as f32);
+                let g = base.g.lerp(detail.g, n as f32);
+                let b = base.b.lerp(detail.b, n as f32);
+                Color::new(r, g, b, 1.0)
+            }
+            TileKind::Forest => {
+                if over_th {
+                    detail
+                } else {
+                    base
+                }
+            }
+            TileKind::Plains => {
+                if over_th {
+                    detail
+                } else {
+                    base
+                }
+            }
+            TileKind::Mountain => {
+                let e = 0.01;
+                let e_x = Vec2::new(e, 0.0);
+                let e_y = Vec2::new(0.0, e);
+                let dx = noise.get(pos + e_x) - noise.get(pos - e_x);
+                let dy = noise.get(pos + e_y) - noise.get(pos - e_y);
+                let sun = Vec2::new(-0.7,-0.7);
+                let lit = Vec2::new(dx as f32, dy as f32).dot(sun);
+                let slope = (dx * dx + dy * dy).sqrt() / (2.0 * e as f64);
+
+                let n = (n - smoothstep(1.5, 3.0, slope));
+                mix(base, detail, n)
+            }
+            TileKind::Tundra => {
+                if over_th {
+                    detail
+                } else {
+                    base
+                }
+            }
+            TileKind::Jungle => {
+                if over_th {
+                    detail
+                } else {
+                    base
+                }
+            }
+            TileKind::Savanna => {
+                let g = noises.grain.get(pos);
+                let shift = g;
+                let shifted_pos = pos + 0.2 * Vec2::new(shift as f32, shift as f32);
+                let shifted_n = noise.get(shifted_pos);
+                let moisture = (noise.get(shifted_pos) + 1.0) / 2.0;
+                let bands = 4.0;
+                let cutoff_moisture = (moisture - 0.2).max(0.0) / 0.8;
+                let banded_moisture = (cutoff_moisture * bands).floor() / (bands - 1.0);
+                grain(mix(base, detail, banded_moisture), g * 0.01)
+
+                // if shifted_n > noise.threshold {
+                //     grain(detail, g * 0.01)
+                // } else {
+                //     grain(base, g * 0.01)
+                // }
+            }
+            TileKind::Taiga => {
+                if over_th {
+                    detail
+                } else {
+                    base
+                }
+            }
+        }
     }
 
     fn catmull_rom(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: f32) -> Vec2 {
@@ -193,7 +266,7 @@ impl World {
         let a = a.to_world();
         let b = b.to_world();
         let c = (a + b) / 2.0;
-        let d = (a - b);
+        let d = a - b;
         let p = Vec2::new(-d.y, d.x).normalize();
         (c + p / 2.0, c - p / 2.0)
     }
@@ -234,4 +307,23 @@ impl World {
         }
         loops
     }
+}
+
+fn mix(a: Color, b: Color, t: f64) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    Color::new(
+        a.r + (b.r - a.r) * t as f32,
+        a.g + (b.g - a.g) * t as f32,
+        a.b + (b.b - a.b) * t as f32,
+        1.0,
+    )
+}
+
+fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn grain(c: Color, t: f64) -> Color {
+    Color::new(c.r + t as f32, c.g + t as f32, c.b + t as f32, 1.0)
 }

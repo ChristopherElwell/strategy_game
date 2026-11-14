@@ -3,11 +3,15 @@ use macroquad::prelude::*;
 
 mod camera;
 mod pos;
+mod terrain_noise;
 mod tile;
 mod world;
 use camera::HexCamera;
+use terrain_noise::{NoiseParams};
 use tile::{TileKind, TileParam};
 use world::World;
+
+use crate::{terrain_noise::TerrainNoises, tile::Tile, world::GenParams};
 
 struct Game {
     world: World,
@@ -48,209 +52,84 @@ impl Game {
         let mut params = self.world.params().clone();
 
         egui_macroquad::ui(|ctx| {
-            egui::Window::new("World gen").show(ctx, |ui| {
-                ui.label(format!("FPS: {}", get_fps()));
+            egui::Window::new("World gen")
+                .default_width(520.0)
+                .default_open(false)
+                .show(ctx, |ui| {
+                    ui.label(format!("FPS: {}", get_fps()));
+                    ui.separator();
 
-                ui.separator();
-                ui.heading("Elevation noise");
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.elevation_octs, 1..=10).text("octaves"))
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.elevation_freq, 0.005..=0.5)
-                            .text("frequency"),
-                    )
-                    .changed();
-                ui.separator();
-                ui.heading("Ridge noise");
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.ridge_octs, 1..=10).text("octaves"))
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.ridge_freq, 0.005..=0.5)
-                            .text("frequency"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.ridge_amp, 0.005..=3.0)
-                            .text("Amplitude"),
-                    )
-                    .changed();
+                    ui.columns(2, |cols| {
+                        // ---------- LEFT COLUMN ----------
+                        {
+                            let ui = &mut cols[0];
 
-                ui.separator();
-                ui.heading("Moisture noise");
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.moisture_octs, 1..=10).text("octaves"))
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.moisture_freq, 0.005..=0.5).text("frequency"),
-                    )
-                    .changed();
+                            changed |= params.elevation_params.ui(
+                                ui,
+                                "Elevation noise",
+                            );
+                            changed |= params.ridge_params.ui(
+                                ui,
+                                "Ridge noise",
+                            );
+                            changed |= params.moisture_params.ui(
+                                ui,
+                                "Moisture noise",
+                            );
+                            changed |= params.temperature_params.ui(
+                                ui,
+                                "Temperature noise",
+                            );
+                            changed |= params.warp_params.ui(
+                                ui,
+                                "Warp noise",
+                            );
+                            changed |= params.grain_params.ui(
+                                ui,
+                                "Grain noise",
+                            );
+                        ui.separator();
+                        egui::CollapsingHeader::new("World Size")
+                            .show(ui, |ui| {
+                                changed |= ui
+                                    .add(
+                                        egui::Slider::new(&mut params.width, 10..=100)
+                                            .text("Width"),
+                                    )
+                                    .changed();
+                                changed |= ui
+                                    .add(
+                                        egui::Slider::new(&mut params.height, 10..=100)
+                                            .text("Height"),
+                                    )
+                                    .changed();
+                            });
 
-                ui.separator();
-                ui.heading("Temperature noise");
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.temp_octs, 1..=10).text("octaves"))
-                    .changed();
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.temp_freq, 0.005..=0.5).text("frequency"))
-                    .changed();
+                        egui::CollapsingHeader::new("Texture")
+                            .show(ui, |ui| {
+                                changed |= ui
+                                    .add(
+                                        egui::Slider::new(&mut params.px_per_w_unit, 2..=128)
+                                            .text("Pixels per world unit"),
+                                    )
+                                    .changed();
+                            });
+                        }
 
-                ui.separator();
-                ui.heading("Warp Noise");
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.warp_octs, 1..=10).text("octaves"))
-                    .changed();
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.warp_freq, 0.005..=50.0).text("frequency"))
-                    .changed();
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.warp_amp, 0.005..=5.0).text("Amp"))
-                    .changed();
-
-                ui.separator();
-                ui.heading("Ocean Detail Noise");
-                changed |= ui
-                    .add(
-                        egui::Slider::new(params.detail_octs.at_mut(TileKind::Ocean), 1..=10)
-                            .text("octaves"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(
-                            params.detail_freqs.at_mut(TileKind::Ocean),
-                            0.005..=50.0,
-                        )
-                        .text("frequency"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(params.detail_amps.at_mut(TileKind::Ocean), 0.005..=5.0)
-                            .text("Amp"),
-                    )
-                    .changed();
-
-                ui.separator();
-                ui.heading("Plains Detail Noise");
-                changed |= ui
-                    .add(
-                        egui::Slider::new(params.detail_octs.at_mut(TileKind::Plains), 1..=10)
-                            .text("octaves"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(
-                            params.detail_freqs.at_mut(TileKind::Plains),
-                            0.005..=50.0,
-                        )
-                        .text("frequency"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(params.detail_amps.at_mut(TileKind::Plains), 0.005..=5.0)
-                            .text("Amp"),
-                    )
-                    .changed();
-
-                ui.separator();
-                ui.heading("Desert Detail Noise");
-                changed |= ui
-                    .add(
-                        egui::Slider::new(params.detail_octs.at_mut(TileKind::Desert), 1..=10)
-                            .text("octaves"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(
-                            params.detail_freqs.at_mut(TileKind::Desert),
-                            0.005..=50.0,
-                        )
-                        .text("frequency"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(params.detail_amps.at_mut(TileKind::Desert), 0.005..=5.0)
-                            .text("Amp"),
-                    )
-                    .changed();
-
-                ui.separator();
-                ui.heading("Forest Detail Noise");
-                changed |= ui
-                    .add(
-                        egui::Slider::new(params.detail_octs.at_mut(TileKind::Forest), 1..=10)
-                            .text("octaves"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(
-                            params.detail_freqs.at_mut(TileKind::Forest),
-                            0.005..=50.0,
-                        )
-                        .text("frequency"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(params.detail_amps.at_mut(TileKind::Forest), 0.005..=5.0)
-                            .text("Amp"),
-                    )
-                    .changed();
-
-                ui.separator();
-                ui.heading("Island Bonus");
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.island_size, 0.005..=1.0).text("size"))
-                    .changed();
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.island_height, 0.005..=1.0).text("height"))
-                    .changed();
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.island_falloff, 1.0..=4.0).text("falloff"))
-                    .changed();
-
-                ui.separator();
-                ui.heading("World Size");
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.width, 10..=100).text("Width"))
-                    .changed();
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.height, 10..=100).text("Height"))
-                    .changed();
-
-                ui.separator();
-                ui.heading("Texture");
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.px_per_w_unit, 2..=128)
-                            .text("Pixels per world unit"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut params.blend_radius, 0.005..=5.0)
-                            .text("Blending Radius"),
-                    )
-                    .changed();
-                changed |= ui
-                    .add(egui::Slider::new(&mut params.blend_falloff, 1..=5).text("Blend Falloff"))
-                    .changed();
-            });
-
-            hovered = ctx.is_pointer_over_area() || ctx.wants_pointer_input();
-            let (sums, maxes) = self.world.get_stats();
-            self.stats_ui(ctx, &sums, &maxes);
+                        // ---------- RIGHT COLUMN ----------
+                        {
+                            let ui = &mut cols[1];
+                            egui::ScrollArea::vertical().show(ui, |ui| {
+                                for kind in TileKind::ALL {
+                                    changed |= params.biome_detail_params.at_mut(kind).ui(
+                                        ui,
+                                        &kind.to_string(),
+                                    );
+                                }
+                            });
+                        }
+                    });
+                });
         });
         self.ui_hovered = hovered;
         self.world.set_params(&params);
@@ -325,7 +204,17 @@ impl Game {
         }
     }
 }
-#[macroquad::main("Main")]
+
+fn window_conf() -> Conf {
+    Conf {
+        window_title: "Hex Game".to_owned(),
+        window_width: 1280,
+        window_height:720,
+        ..Default::default()
+    }
+}
+
+#[macroquad::main(window_conf)]
 async fn main() {
     let mut game = Game::init();
     game.game_loop().await;

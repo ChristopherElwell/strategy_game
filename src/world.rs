@@ -1,41 +1,26 @@
 mod rendering;
+
 use std::{collections::HashSet, vec};
 
 use macroquad::prelude::*;
-use noise::{Fbm, MultiFractal, NoiseFn, Perlin, RidgedMulti};
 
 use crate::pos::HexPos;
+use crate::terrain_noise::{NoiseKind, NoiseParams, NoiseSeedOffset, TerrainNoise, TerrainNoises};
 use crate::tile::{Tile, TileKind, TileParam};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct GenParams {
     pub height: usize,
     pub width: usize,
+    pub px_per_unit: usize,
 
-    pub biome_vecs: TileParam<Vec3>,
-
-    pub elevation_octs: usize,
-    pub elevation_freq: f64,
-
-    pub ridge_octs: usize,
-    pub ridge_freq: f64,
-    pub ridge_amp: f64,
-
-    pub moisture_octs: usize,
-    pub moisture_freq: f64,
-    pub warp_octs: usize,
-    pub warp_freq: f64,
-    pub warp_amp: f64,
-    pub temp_octs: usize,
-    pub temp_freq: f64,
-
-    pub detail_octs: TileParam<usize>,
-    pub detail_freqs: TileParam<f64>,
-    pub detail_amps: TileParam<f64>,
-
-    pub island_size: f64,
-    pub island_height: f64,
-    pub island_falloff: f64,
+    pub biome_detail_params: TileParam<NoiseParams>,
+    pub elevation_params: NoiseParams,
+    pub ridge_params: NoiseParams,
+    pub moisture_params: NoiseParams,
+    pub temperature_params: NoiseParams,
+    pub warp_params: NoiseParams,
+    pub grain_params: NoiseParams,
 
     pub px_per_w_unit: usize,
     pub blend_radius: f32,
@@ -45,47 +30,24 @@ pub struct GenParams {
 impl Default for GenParams {
     fn default() -> GenParams {
         GenParams {
-            height: 50,
-            width: 50,
+            height: 20,
+            width: 20,
+            px_per_unit: 16,
+            biome_detail_params: TileKind::ALL
+                .iter()
+                .fold(TileParam::new(NoiseParams::default()), |params, &kind| {
+                    params.with(kind, kind.default_detail_noise())
+                }),
+            elevation_params: NoiseParams::new(NoiseKind::FbmPerlin, 0.04, 1.0, 1, 0.0),
+            moisture_params: NoiseParams::new(NoiseKind::FbmPerlin, 0.13, 1.0, 2, 0.0),
+            ridge_params: NoiseParams::new(NoiseKind::Ridged, 0.03, 0.5, 2, 0.0),
+            temperature_params: NoiseParams::new(NoiseKind::Billow, 0.01, 1.0, 2, 0.0),
+            warp_params: NoiseParams::new(NoiseKind::Billow, 1.5, 0.4, 2, 0.0),
+            grain_params: NoiseParams::new(NoiseKind::FbmPerlin, 8.0, 1.0, 2, 0.0),
 
-            biome_vecs: TileParam {
-                params: [
-                    vec3(0.0, 0.5, 0.50),  // Ocean
-                    vec3(0.25, 0.05, 0.90),  // Desert
-                    vec3(0.45, 0.80, 0.65),  // Forest
-                    vec3(0.70, 0.40, 0.70), // Plains
-                    vec3(1.00, 0.45, 0.35), // Mountain
-                    vec3(0.85, 0.35, 0.05), // Tundra
-                ],
-            },
-
-            elevation_octs: 1,
-            elevation_freq: 0.04,
-
-            ridge_octs: 2,
-            ridge_amp: 0.5,
-            ridge_freq: 0.03,
-
-            moisture_octs: 2,
-            moisture_freq: 0.13,
-            temp_octs: 2,
-            temp_freq: 0.05,
-            warp_octs: 2,
-            warp_freq: 10.0,
-            warp_amp: 0.10,
-
-            detail_octs: TileParam::new(1),
-            detail_freqs: TileParam::new(15.0),
-            detail_amps: TileParam::new(0.005),
-
+            px_per_w_unit: 16,
             blend_radius: 1.1,
             blend_falloff: 2,
-
-            island_size: 1.0,
-            island_height: 0.8,
-            island_falloff: 2.0,
-
-            px_per_w_unit: 12,
         }
     }
 }
@@ -96,19 +58,19 @@ pub struct Group {
 }
 
 pub struct World {
+    params: GenParams,
     tiles: Vec<Tile>,
 
     seed: u32,
 
-    elevation_map: Fbm<Perlin>,
-    ridge_map: RidgedMulti<Perlin>,
-    moisture_map: Fbm<Perlin>,
-    temp_map: Fbm<Perlin>,
-    warp_x_map: Fbm<Perlin>,
-    warp_y_map: Fbm<Perlin>,
-    detail_maps: TileParam<Fbm<Perlin>>,
+    height: usize,
+    width: usize,
 
-    params: GenParams,
+    biome_vecs: TileParam<Vec3>,
+
+    island_size: f64,
+    island_height: f64,
+    island_falloff: f64,
 
     groups: Vec<Group>,
 
@@ -127,9 +89,35 @@ impl World {
     const WARP_X_SEED_OFFSET: u32 = 3;
     const WARP_Y_SEED_OFFSET: u32 = 4;
     const DETAIL_SEED_OFFSET: u32 = 5;
-    const TEMP_SEED_OFFSET: u32 = 6;
+    const TEMPERATURE_SEED_OFFSET: u32 = 6;
 
     const BORDER_COLOUR: Color = Color::from_rgba(0x80, 0x80, 0x80, 0x80);
+
+    pub fn new(seed: Option<u32>, params: Option<GenParams>) -> Self {
+        let params = params.unwrap_or_default();
+        let seed = seed.unwrap_or_else(rand::rand);
+
+        World {
+            tiles: vec![
+                Tile {
+                    kind: TileKind::Ocean,
+                    group: None
+                };
+                params.width * params.height
+            ],
+            seed,
+            params,
+            ..Default::default()
+        }
+    }
+
+    pub fn params(&self) -> &GenParams {
+        &self.params
+    }
+
+    pub fn set_params(&mut self, params: &GenParams) {
+        self.params = *params;
+    }
 
     pub fn groups(&self) -> &Vec<Group> {
         &self.groups
@@ -138,11 +126,8 @@ impl World {
     pub fn get_biome(&self, biome_vec: Vec3) -> TileKind {
         let mut biome = TileKind::Ocean;
         let mut min_dist = f32::MAX;
-        for kind in TileKind::ALL.iter() {
-            if *kind == TileKind::Ocean {
-                continue;
-            }
-            let dist = (*self.params.biome_vecs.at(*kind) - biome_vec).length();
+        for kind in TileKind::ALL_LAND.iter() {
+            let dist = (*self.biome_vecs.at(*kind) - biome_vec).length();
             if dist < min_dist {
                 biome = *kind;
                 min_dist = dist;
@@ -167,47 +152,19 @@ impl World {
         self.draw_grid = !self.draw_grid;
     }
 
-    pub fn set_params(&mut self, params: &GenParams) {
-        self.params = *params;
-    }
-
-    pub fn params(&self) -> &GenParams {
-        &self.params
-    }
-
     pub fn generate(&mut self, seed: Option<u32>) {
         self.seed = match seed {
             Some(p) => p,
             None => self.seed,
         };
 
-        self.fill_tiles();
+        let noises = TerrainNoises::new(self.seed, &self.params);
+        self.fill_tiles(&noises);
         self.index();
-        self.build_text();
+        self.texture = Some(self.build_text());
     }
 
-    pub fn fill_tiles(&mut self) {
-        self.elevation_map =
-            Fbm::<Perlin>::new(self.seed.wrapping_add(Self::ELEVATION_SEED_OFFSET))
-                .set_octaves(self.params.elevation_octs)
-                .set_frequency(self.params.elevation_freq)
-                .set_lacunarity(2.0)
-                .set_persistence(0.5);
-        self.ridge_map =
-            RidgedMulti::<Perlin>::new(self.seed.wrapping_add(Self::RIDGE_SEED_OFFSET))
-                .set_octaves(self.params.ridge_octs)
-                .set_frequency(self.params.ridge_freq);
-        self.moisture_map = Fbm::<Perlin>::new(self.seed.wrapping_add(Self::MOISTURE_SEED_OFFSET))
-            .set_octaves(self.params.moisture_octs)
-            .set_frequency(self.params.moisture_freq)
-            .set_lacunarity(2.0)
-            .set_persistence(0.5);
-        self.temp_map = Fbm::<Perlin>::new(self.seed.wrapping_add(Self::TEMP_SEED_OFFSET))
-            .set_octaves(self.params.temp_octs)
-            .set_frequency(self.params.temp_freq)
-            .set_lacunarity(2.0)
-            .set_persistence(0.5);
-
+    pub fn fill_tiles(&mut self, noises: &TerrainNoises) {
         let n_tiles = self.params.width * self.params.height;
         let mut r_vals = Vec::with_capacity(n_tiles);
         let mut m_vals = Vec::with_capacity(n_tiles);
@@ -215,19 +172,25 @@ impl World {
         let mut indices = Vec::with_capacity(n_tiles);
         for idx in 0..n_tiles {
             let pos = self.pos(idx);
-            if self.elevation(pos) < 0.0 {
+            if self.elevation(noises,pos) < 0.0 {
                 continue;
             }
-            r_vals.push(self.ridge(pos));
-            m_vals.push(self.moisture(pos));
-            t_vals.push(self.temp(pos));
+            r_vals.push(noises.ridge.get(pos.to_world()));
+            m_vals.push(noises.moisture.get(pos.to_world()));
+            t_vals.push(noises.temperature.get(pos.to_world()));
             indices.push(idx);
         }
         let e_norm = Self::rank_normalize(&r_vals);
         let m_norm = Self::rank_normalize(&m_vals);
         let t_norm = Self::rank_normalize(&t_vals);
 
-        self.tiles = vec![Tile{kind: TileKind::Ocean, group: None}; n_tiles];
+        self.tiles = vec![
+            Tile {
+                kind: TileKind::Ocean,
+                group: None
+            };
+            n_tiles
+        ];
         for (r, m, t, p) in e_norm
             .iter()
             .zip(m_norm.iter())
@@ -265,89 +228,27 @@ impl World {
         ranks
     }
 
-    pub fn elevation(&self, pos: HexPos) -> f64 {
-        let world_pos = pos.to_world();
-        let x = world_pos.x as f64;
-        let y = world_pos.y as f64;
-        self.elevation_world_pos(x, y)
+    pub fn elevation(&self, noises : &TerrainNoises, pos: HexPos) -> f64 {
+        self.elevation_from_world(noises, pos.to_world())
     }
 
-    pub fn elevation_world_pos(&self, x: f64, y: f64) -> f64 {
+
+    pub fn elevation_from_world(&self, noises : &TerrainNoises, world_pos: Vec2) -> f64 {
         // center of the actual tile layout, in world units
+        let x = world_pos.x as f64;
+        let y = world_pos.y as f64;
         let cx =
             ((self.params.width - 1) as f64 * Tile::HEX_W as f64 + Tile::HEX_W as f64 / 2.0) / 2.0;
         let cy = ((self.params.height - 1) as f64 * Tile::ROW_H as f64) / 2.0;
 
         // one radius for both axes keeps the island round
-        let radius = cx.min(cy) * self.params.island_size;
+        let radius = cx.min(cy) * self.island_size;
 
         let d = (((x - cx).powi(2) + (y - cy).powi(2)).sqrt() / radius).min(1.0);
-        let mask = 1.0 - d.powf(self.params.island_falloff); // 1 center, 0 at radius and beyond
+        let mask = 1.0 - d.powf(self.island_falloff); // 1 center, 0 at radius and beyond
 
-        let elevation_noise = self.elevation_map.get([x, y]);
-        elevation_noise + self.params.island_height * (mask - 0.5) * 2.0
-    }
-
-    pub fn ridge(&self, pos: HexPos) -> f64 {
-        let world_pos = pos.to_world();
-        let x = world_pos.x as f64;
-        let y = world_pos.y as f64;
-        self.ridge_world_pos(x, y)
-    }
-    pub fn moisture(&self, pos: HexPos) -> f64 {
-        let world_pos = pos.to_world();
-        let x = world_pos.x as f64;
-        let y = world_pos.y as f64;
-        self.moisture_world_pos(x, y)
-    }
-
-    pub fn temp(&self, pos: HexPos) -> f64 {
-        let world_pos = pos.to_world();
-        let x = world_pos.x as f64;
-        let y = world_pos.y as f64;
-        self.temp_world_pos(x, y)
-    }
-
-    pub fn ridge_world_pos(&self, x: f64, y: f64) -> f64 {
-        self.ridge_map.get([x, y])
-    }
-
-    pub fn moisture_world_pos(&self, x: f64, y: f64) -> f64 {
-        self.moisture_map.get([x, y])
-    }
-
-    pub fn temp_world_pos(&self, x: f64, y: f64) -> f64 {
-        self.temp_map.get([x, y])
-    }
-
-    pub fn new(seed: Option<u32>, params: Option<GenParams>) -> Self {
-        let params = params.unwrap_or_default();
-        let seed = seed.unwrap_or_else(rand::rand);
-        World {
-            tiles: vec![
-                Tile {
-                    kind: TileKind::Ocean,
-                    group: None
-                };
-                params.width * params.height
-            ],
-            seed,
-            elevation_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::ELEVATION_SEED_OFFSET)),
-            ridge_map: RidgedMulti::<Perlin>::new(seed.wrapping_add(Self::ELEVATION_SEED_OFFSET)),
-            moisture_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::MOISTURE_SEED_OFFSET)),
-            temp_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::TEMP_SEED_OFFSET)),
-            warp_x_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::WARP_X_SEED_OFFSET)),
-            warp_y_map: Fbm::<Perlin>::new(seed.wrapping_add(Self::WARP_Y_SEED_OFFSET)),
-            detail_maps: TileParam::new(Fbm::<Perlin>::new(
-                seed.wrapping_add(Self::DETAIL_SEED_OFFSET),
-            )),
-            params,
-            groups: Vec::new(),
-            texture: None,
-            draw_grid: true,
-            selected_group: None,
-            selected_border: Vec::new(),
-        }
+        let elevation_noise = noises.elevation.get(world_pos);
+        elevation_noise + self.island_height * (mask - 0.5) * 2.0
     }
 
     fn update_highlight_groups(&mut self, cursor_pos: Option<Vec2>) {
@@ -514,6 +415,38 @@ impl World {
             set.insert(next_pos);
             tile.group = Some(group_id);
             stack.extend(next_pos.neighbours().iter().copied());
+        }
+    }
+}
+
+impl Default for World {
+    fn default() -> Self {
+        World {
+            params: GenParams::default(),
+            tiles: vec![
+                Tile {
+                    kind: TileKind::Ocean,
+                    group: None
+                };
+                900
+            ],
+            seed: 0,
+            height: 30,
+            width: 30,
+            biome_vecs: TileKind::ALL
+                .iter()
+                .fold(TileParam::new(Vec3::ZERO), |params, &kind| {
+                    params.with(kind, kind.default_biome_vec())
+                }),
+
+            island_size: 1.0,
+            island_height: 0.8,
+            island_falloff: 2.0,
+            groups: Vec::new(),
+            texture: None,
+            draw_grid: true,
+            selected_group: None,
+            selected_border: Vec::new(),
         }
     }
 }

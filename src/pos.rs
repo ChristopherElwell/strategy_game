@@ -1,6 +1,6 @@
-use std::{collections::HashSet, ops::Add};
-use macroquad::prelude::*;
 use crate::tile::Tile;
+use macroquad::prelude::*;
+use std::{collections::HashSet, ops::Add};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum HexDir {
@@ -78,28 +78,25 @@ impl HexPos {
     pub fn to_world(self) -> Vec2 {
         let row = self.r;
         let col = self.q + (self.r - (self.r & 1)) / 2;
-        let shift = if row & 1 == 1 {
-            Tile::HEX_W / 2.0
-        } else {
-            0.0
-        };
-        Vec2::new(
-            col as f32 * Tile::HEX_W + shift,
-            row as f32 * Tile::ROW_H,
-        )
+        let shift = if row & 1 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
+        Vec2::new(col as f32 * Tile::HEX_W + shift, row as f32 * Tile::ROW_H)
     }
 
     pub fn from_world(pos: Vec2) -> HexPos {
         let r = (pos.y / Tile::ROW_H).round() as i32;
-        let shift = if r & 1 == 1 {
-            Tile::HEX_W / 2.0
-        } else {
-            0.0
-        };
+        let shift = if r & 1 == 1 { Tile::HEX_W / 2.0 } else { 0.0 };
 
         let col = (pos.x - shift) / Tile::HEX_W;
         let q = (col - (((r - (r & 1)) / 2) as f32)).round() as i32;
-        HexPos{r,q}
+        let rough = HexPos { r, q };
+        std::iter::once(rough)
+            .chain(rough.neighbours())
+            .min_by(|a, b| {
+                let da = (a.to_world() - pos).length_squared();
+                let db = (b.to_world() - pos).length_squared();
+                da.partial_cmp(&db).unwrap()
+            })
+            .unwrap()
     }
 }
 
@@ -133,19 +130,26 @@ mod tests {
         }
     }
 
-#[test]
-fn from_world_tolerates_offsets_within_hex() {
-    // inradius is sqrt(3)/2 ~ 0.866, so any offset shorter than that must stay in the hex
-    let offsets = [(0.3, 0.0), (-0.3, 0.0), (0.0, 0.4), (0.0, -0.4), (0.25, 0.25), (-0.25, -0.25)];
-    for q in -3..=3 {
-        for r in -3..=3 {
-            let p = HexPos { q, r };
-            let c = p.to_world();
-            for (dx, dy) in offsets {
-                let got = HexPos::from_world(c + vec2(dx, dy));
-                assert_eq!(got, p, "{p:?} offset ({dx}, {dy})");
+    #[test]
+    fn from_world_tolerates_offsets_within_hex() {
+        // inradius is sqrt(3)/2 ~ 0.866, so any offset shorter than that must stay in the hex
+        let offsets = [
+            (0.3, 0.0),
+            (-0.3, 0.0),
+            (0.0, 0.4),
+            (0.0, -0.4),
+            (0.25, 0.25),
+            (-0.25, -0.25),
+        ];
+        for q in -3..=3 {
+            for r in -3..=3 {
+                let p = HexPos { q, r };
+                let c = p.to_world();
+                for (dx, dy) in offsets {
+                    let got = HexPos::from_world(c + vec2(dx, dy));
+                    assert_eq!(got, p, "{p:?} offset ({dx}, {dy})");
+                }
             }
         }
     }
-}
 }
