@@ -63,9 +63,6 @@ pub struct World {
 
     seed: u32,
 
-    height: usize,
-    width: usize,
-
     biome_vecs: TileParam<Vec3>,
 
     island_size: f64,
@@ -152,16 +149,15 @@ impl World {
         self.draw_grid = !self.draw_grid;
     }
 
-    pub fn generate(&mut self, seed: Option<u32>) {
+    pub fn generate(&mut self, seed: Option<u32>){
         self.seed = match seed {
             Some(p) => p,
             None => self.seed,
         };
 
-        let noises = TerrainNoises::new(self.seed, &self.params);
-        self.fill_tiles(&noises);
+        let img = self.generate_image();
+        self.texture = Some(Self::build_text(&img));
         self.index();
-        self.texture = Some(self.build_text());
     }
 
     pub fn fill_tiles(&mut self, noises: &TerrainNoises) {
@@ -431,8 +427,6 @@ impl Default for World {
                 900
             ],
             seed: 0,
-            height: 30,
-            width: 30,
             biome_vecs: TileKind::ALL
                 .iter()
                 .fold(TileParam::new(Vec3::ZERO), |params, &kind| {

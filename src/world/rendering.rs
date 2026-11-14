@@ -13,13 +13,15 @@ impl World {
     const HIGHLIGHTED_BORDER_THICKNESS: f32 = 0.1;
     const SPLINE_STEPS: usize = 8;
 
-    pub fn build_text(&self) -> Texture2D {
+    pub fn generate_image(&mut self) -> Image {
+        let noises = TerrainNoises::new(self.seed, &self.params);
+        self.fill_tiles(&noises);
+
         let (world_width, world_height) = self.world_size();
         let text_width = (world_width * self.params.px_per_w_unit as f32).ceil() as usize;
         let text_height = (world_height * self.params.px_per_w_unit as f32).ceil() as usize;
         let scale = self.params.px_per_w_unit as f32;
         let params = &self.params;
-        let this = self;
         let seed = self.seed;
 
         let mut img = Image::gen_image_color(
@@ -37,11 +39,14 @@ impl World {
                     let px = idx % text_width;
                     let py = idx / text_width;
                     let colour = self
-                        .colour_at_world(&noises, Vec2::new(px as f32 / scale, py as f32 / scale));
+                        .colour_at_world(noises, Vec2::new(px as f32 / scale, py as f32 / scale));
                     *pixel = colour.into();
                 },
             );
+        img
+    }
 
+    pub fn build_text(img: &Image) -> Texture2D {
         let tex = Texture2D::from_image(&img);
         tex.set_filter(FilterMode::Nearest);
         tex
@@ -116,7 +121,7 @@ impl World {
                 let e_y = Vec2::new(0.0, e);
                 let dx = noise.get(pos + e_x) - noise.get(pos - e_x);
                 let dy = noise.get(pos + e_y) - noise.get(pos - e_y);
-                let sun = Vec2::new(-0.7,-0.7);
+                let sun = Vec2::new(-0.7, -0.7);
                 let lit = Vec2::new(dx as f32, dy as f32).dot(sun);
                 let slope = (dx * dx + dy * dy).sqrt() / (2.0 * e as f64);
 
