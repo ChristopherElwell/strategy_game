@@ -30,9 +30,9 @@ pub struct GenParams {
 impl Default for GenParams {
     fn default() -> GenParams {
         GenParams {
-            height: 20,
-            width: 20,
-            px_per_unit: 16,
+            height: 40,
+            width: 40,
+            px_per_unit: 64,
             biome_detail_params: TileKind::ALL
                 .iter()
                 .fold(TileParam::new(NoiseParams::default()), |params, &kind| {
@@ -40,7 +40,7 @@ impl Default for GenParams {
                 }),
             elevation_params: NoiseParams::new(NoiseKind::FbmPerlin, 0.04, 1.0, 1, 0.0),
             moisture_params: NoiseParams::new(NoiseKind::FbmPerlin, 0.13, 1.0, 2, 0.0),
-            ridge_params: NoiseParams::new(NoiseKind::Ridged, 0.03, 0.5, 2, 0.0),
+            ridge_params: NoiseParams::new(NoiseKind::Erosion, 0.1, 0.5, 1, 0.0),
             temperature_params: NoiseParams::new(NoiseKind::Billow, 0.01, 1.0, 2, 0.0),
             warp_params: NoiseParams::new(NoiseKind::Billow, 1.5, 0.4, 2, 0.0),
             grain_params: NoiseParams::new(NoiseKind::FbmPerlin, 8.0, 1.0, 2, 0.0),
@@ -80,13 +80,6 @@ pub struct World {
 
 impl World {
     const BORDER_THICKNESS: f32 = 0.02;
-    const ELEVATION_SEED_OFFSET: u32 = 0;
-    const RIDGE_SEED_OFFSET: u32 = 1;
-    const MOISTURE_SEED_OFFSET: u32 = 2;
-    const WARP_X_SEED_OFFSET: u32 = 3;
-    const WARP_Y_SEED_OFFSET: u32 = 4;
-    const DETAIL_SEED_OFFSET: u32 = 5;
-    const TEMPERATURE_SEED_OFFSET: u32 = 6;
 
     const BORDER_COLOUR: Color = Color::from_rgba(0x80, 0x80, 0x80, 0x80);
 
@@ -166,9 +159,22 @@ impl World {
         let mut m_vals = Vec::with_capacity(n_tiles);
         let mut t_vals = Vec::with_capacity(n_tiles);
         let mut indices = Vec::with_capacity(n_tiles);
+
+        self.tiles = vec![
+            Tile {
+                kind: TileKind::Ocean,
+                group: None
+            };
+            n_tiles
+        ];
+
         for idx in 0..n_tiles {
             let pos = self.pos(idx);
             if self.elevation(noises,pos) < 0.0 {
+                continue;
+            }
+            if noises.ridge.get(pos.to_world()) > self.params().biome_detail_params.at(TileKind::Mountain).threshold {
+                self.tiles[idx].kind = TileKind::Mountain;
                 continue;
             }
             r_vals.push(noises.ridge.get(pos.to_world()));
@@ -180,13 +186,6 @@ impl World {
         let m_norm = Self::rank_normalize(&m_vals);
         let t_norm = Self::rank_normalize(&t_vals);
 
-        self.tiles = vec![
-            Tile {
-                kind: TileKind::Ocean,
-                group: None
-            };
-            n_tiles
-        ];
         for (r, m, t, p) in e_norm
             .iter()
             .zip(m_norm.iter())

@@ -116,12 +116,12 @@ impl Game {
 
         if is_key_pressed(KeyCode::Space) {
             self.seed += 1;
-            self.world.generate(Some(self.seed));
             self.world.set_params(&params);
+            self.world.generate(Some(self.seed));
         }
         if is_key_pressed(KeyCode::Enter) {
-            self.world.generate(Some(self.seed));
             self.world.set_params(&params);
+            self.world.generate(Some(self.seed));
         }
     }
 
@@ -170,7 +170,6 @@ impl Game {
     }
 
     async fn game_loop(&mut self) {
-        let mut params = self.world.params().clone();
         loop {
             self.cam.update();
             self.cam.apply();

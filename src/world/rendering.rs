@@ -5,6 +5,7 @@ use crate::pos::{HexDir, HexPos};
 use crate::terrain_noise::NoiseSeedOffset::Moisture;
 use crate::terrain_noise::TerrainNoises;
 use crate::world::TileKind;
+use bevy_erosion_filter::cpu;
 use macroquad::prelude::*;
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 use rayon::prelude::*;
@@ -62,23 +63,6 @@ impl World {
             );
         let warped_h = HexPos::from_world(warped_w);
 
-        let mut sum = [0.0f32; 3];
-        let mut total = 0.0f32;
-
-        let neighbourhood = std::iter::once(warped_h).chain(warped_h.neighbours());
-        for neighbour in neighbourhood {
-            let kind = self.at(neighbour).map_or(TileKind::Ocean, |t| t.kind);
-            let d = (neighbour.to_world() - warped_w).length();
-            let w = (1.0 - d / self.params.blend_radius)
-                .max(0.0)
-                .powi(self.params.blend_falloff as i32);
-            let c = kind.colour();
-            sum[0] += c.r * w;
-            sum[1] += c.g * w;
-            sum[2] += c.b * w;
-            total += w;
-        }
-
         let root_kind = self.at(warped_h).map_or(TileKind::Ocean, |t| t.kind);
         self.detail_at_world(noises, root_kind, warped_w)
     }
@@ -118,17 +102,17 @@ impl World {
                 }
             }
             TileKind::Mountain => {
-                let e = 0.01;
-                let e_x = Vec2::new(e, 0.0);
-                let e_y = Vec2::new(0.0, e);
-                let dx = noise.get(pos + e_x) - noise.get(pos - e_x);
-                let dy = noise.get(pos + e_y) - noise.get(pos - e_y);
-                let sun = Vec2::new(-0.7, -0.7);
-                let lit = Vec2::new(dx as f32, dy as f32).dot(sun);
-                let slope = (dx * dx + dy * dy).sqrt() / (2.0 * e as f64);
-
-                let n = (n - smoothstep(1.5, 3.0, slope));
-                mix(base, detail, n)
+                let ridge = noises.ridge.get(pos);
+                let sun = Vec2::new(1.0, 0.0);
+                let grad = noises.ridge.grad(pos, 0.01);
+                let lit = grad.dot(sun);
+                let slope = grad.length() as f64;
+                let lit_norm = linearstep(0.0, 0.6, lit as f64);
+                let slope_norm = smoothstep(0.0, 0.05, slope);
+                let snowy_rock = mix(WHITE, base, slope_norm);
+                let lit_snowy_rock = mix(snowy_rock, detail, lit_norm as f64);
+                let g = noises.grain.get(pos);
+                lit_snowy_rock
             }
             TileKind::Tundra => {
                 if over_th {
@@ -326,9 +310,13 @@ fn mix(a: Color, b: Color, t: f64) -> Color {
     )
 }
 
-fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+fn linearstep(a: f64, b: f64, x: f64) -> f64 {
+    ((x - a) / (b - a)).clamp(0.0, 1.0)
 }
 
 fn grain(c: Color, t: f64) -> Color {

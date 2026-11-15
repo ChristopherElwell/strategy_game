@@ -52,11 +52,10 @@ impl TileKind {
         TileKind::Taiga,
     ];
 
-    pub const ALL_LAND: [TileKind; Self::NUM_KINDS - 1] = [
+    pub const ALL_LAND: [TileKind; Self::NUM_KINDS - 2] = [
         TileKind::Desert,
         TileKind::Forest,
         TileKind::Plains,
-        TileKind::Mountain,
         TileKind::Tundra,
         TileKind::Jungle,
         TileKind::Savanna,
@@ -70,7 +69,8 @@ impl TileKind {
             TileKind::Plains => Color::from_hex(0x9cc96b), // light meadow green
             TileKind::Forest => Color::from_hex(0x2f7d46), // deep green
             TileKind::Tundra => Color::from_hex(0xd3e0e2), // pale icy blue-white
-            TileKind::Mountain => Color::from_hex(0x5a5c64), // cool granite grey
+            // TileKind::Mountain => Color::from_hex(0x39413E), // cool granite grey
+            TileKind::Mountain => Color::from_hex(0x55625E), // cool granite grey
             TileKind::Jungle => Color::from_hex(0x178f3c), // vivid saturated green
             TileKind::Savanna => Color::from_hex(0xc4b255), // golden dry grass
             TileKind::Taiga => Color::from_hex(0x4b7a66), // dark blue-green conifer
@@ -84,7 +84,7 @@ impl TileKind {
             TileKind::Plains => Color::from_hex(0x86b85c),
             TileKind::Forest => Color::from_hex(0x1f5f38),
             TileKind::Tundra => Color::from_hex(0xa9b89e),
-            TileKind::Mountain => Color::from_hex(0xFFFFFF),
+            TileKind::Mountain => Color::from_hex(0xFFF3B0),
             TileKind::Jungle => Color::from_hex(0x0b5e2a),
             TileKind::Savanna => Color::from_hex(0x6B7A3A),
             TileKind::Taiga => Color::from_hex(0x365a4a),
@@ -122,7 +122,7 @@ impl TileKind {
             TileKind::Plains => NoiseParams::new(NoiseKind::FbmSimplex, 0.20, 0.5, 3, 0.0),
             TileKind::Forest => NoiseParams::new(NoiseKind::FbmSimplex, 0.5, 1.0, 1, 0.0),
             TileKind::Tundra => NoiseParams::new(NoiseKind::FbmSimplex, 0.80, 1.0, 1, 0.0),
-            TileKind::Mountain => NoiseParams::new(NoiseKind::Ridged, 0.40, 1.0, 1, 0.0),
+            TileKind::Mountain => NoiseParams::new(NoiseKind::Erosion, 0.30, 1.0, 1, 0.15),
             TileKind::Jungle => NoiseParams::new(NoiseKind::Billow, 0.100, 0.7, 5, 0.0),
             TileKind::Savanna => NoiseParams::new(NoiseKind::Billow, 0.4, 0.8, 1, 0.6),
             TileKind::Taiga => NoiseParams::new(NoiseKind::FbmSimplex, 0.200, 1.0, 1, 0.0),
@@ -134,7 +134,7 @@ impl TileKind {
             TileKind::Desert => vec3(0.25, 0.05, 0.90),
             TileKind::Forest => vec3(0.45, 0.80, 0.65),
             TileKind::Plains => vec3(0.70, 0.40, 0.70),
-            TileKind::Mountain => vec3(1.00, 0.45, 0.35),
+            TileKind::Mountain => vec3(0.8, 0.45, 0.35),
             TileKind::Tundra => vec3(0.85, 0.35, 0.05),
             TileKind::Jungle => vec3(0.35, 0.95, 0.95),
             TileKind::Savanna => vec3(0.50, 0.25, 0.80),

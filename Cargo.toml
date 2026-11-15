@@ -4,8 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-egui = "0.17"
+bevy_erosion_filter = { version = "0.3", default-features = false}
 egui-macroquad = "0.17.3"
+glam = "0.34.3"
 macroquad = "0.4.16"
 noise = "0.9.0"
 rand = "0.10.3"
