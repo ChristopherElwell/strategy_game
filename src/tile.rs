@@ -1,8 +1,7 @@
 use std::fmt;
 
-use crate::terrain_noise::{NoiseKind, NoiseParams, TerrainNoise};
+use crate::terrain_noise::{NoiseKind, NoiseParams};
 use macroquad::prelude::*;
-use noise::{Billow, Fbm, MultiFractal, NoiseFn, Perlin, RidgedMulti, Simplex, Worley};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum TileKind {
@@ -26,18 +25,9 @@ pub struct Tile {
 impl Tile {
     pub const HEX_W: f32 = 1.732_050_8; // sqrt(3)
     pub const ROW_H: f32 = 1.5;
-    pub const HEX_SIDE_LENGTH: f32 = 1.0;
-
-    pub fn colour(self) -> Color {
-        self.kind.colour()
-    }
-    pub fn highlighted(self) -> Color {
-        self.kind.highlighted()
-    }
 }
 
 impl TileKind {
-    const HIGHLIGHT_COLOUR: Color = Color::from_rgba(0xFF, 0xFF, 0xFF, 0x10);
     const HIGHLIGHT_BORDER_COLOUR: Color = Color::from_rgba(0x00, 0x00, 0x00, 0x30);
     pub const NUM_KINDS: usize = 9;
     pub const ALL: [TileKind; Self::NUM_KINDS] = [
@@ -89,18 +79,6 @@ impl TileKind {
             TileKind::Savanna => Color::from_hex(0x6B7A3A),
             TileKind::Taiga => Color::from_hex(0x365a4a),
         }
-    }
-
-    pub fn highlighted(self) -> Color {
-        let base = self.colour();
-        let h = Self::HIGHLIGHT_COLOUR;
-        let a = h.a;
-        Color::new(
-            base.r * (1.0 - a) + h.r * a,
-            base.g * (1.0 - a) + h.g * a,
-            base.b * (1.0 - a) + h.b * a,
-            base.a, // base tiles are opaque, so keep that
-        )
     }
 
     pub fn highlighted_border(self) -> Color {

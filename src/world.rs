@@ -126,18 +126,6 @@ impl World {
         biome
     }
 
-    pub fn get_stats(&self) -> (TileParam<usize>, TileParam<usize>) {
-        let mut sums = TileParam::new(0usize);
-        let mut maxes = TileParam::new(0usize);
-        for group in self.groups.iter() {
-            let len = group.positions.iter().len();
-            *sums.at_mut(group.kind) += len;
-            let m = maxes.at_mut(group.kind);
-            *m = (*m).max(len);
-        }
-        (sums, maxes)
-    }
-
     pub fn toggle_grid(&mut self) {
         self.draw_grid = !self.draw_grid;
     }

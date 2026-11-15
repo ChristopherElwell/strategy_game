@@ -6,8 +6,7 @@ use bevy_erosion_filter::cpu;
 use egui_macroquad::egui;
 use macroquad::prelude::*;
 use noise::{
-    Billow, Fbm, MultiFractal, NoiseFn, Perlin, RidgedMulti, Simplex, Worley,
-    core::worley::ReturnType,
+    Billow, Fbm, MultiFractal, NoiseFn, Perlin, RidgedMulti, Simplex,
 };
 
 #[derive(Clone)]
@@ -194,9 +193,11 @@ impl TerrainNoise {
     fn erosion_eval(pos: Vec2, freq: f32, oct: i32, offset: Vec2) -> (f32, f32, f32) {
         let p32 = [pos.x + offset.x, pos.y + offset.y];
         let base = cpu::fbm(p32.into(), freq, oct, 2.0, 0.5);
-        let mut params = cpu::ErosionFilterParams::default();
-        params.scale = 1.0;
-        params.octaves = 2;
+        let params = cpu::ErosionFilterParams{
+            scale: 1.0,
+            octaves: 2,
+            ..Default::default()
+        };
         let fade_target = base.x.clamp(-1.0, 1.0);
         let f = cpu::erosion_filter(p32.into(), base, fade_target, &params);
         let e = base + f.delta;

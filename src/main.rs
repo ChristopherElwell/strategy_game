@@ -7,11 +7,8 @@ mod terrain_noise;
 mod tile;
 mod world;
 use camera::HexCamera;
-use terrain_noise::NoiseParams;
-use tile::{TileKind, TileParam};
+use tile::{TileKind};
 use world::World;
-
-use crate::{terrain_noise::TerrainNoises, tile::Tile, world::GenParams};
 
 struct Game {
     world: World,
@@ -48,7 +45,6 @@ impl Game {
 
     fn render_debug_menu(&mut self) {
         let mut changed = false;
-        let mut hovered = false;
         let mut params = self.world.params().clone();
 
         egui_macroquad::ui(|ctx| {
@@ -112,7 +108,6 @@ impl Game {
                     });
                 });
         });
-        self.ui_hovered = hovered;
 
         if is_key_pressed(KeyCode::Space) {
             self.seed += 1;
@@ -123,50 +118,6 @@ impl Game {
             self.world.set_params(&params);
             self.world.generate(Some(self.seed));
         }
-    }
-
-    fn colour32(c: macroquad::color::Color) -> egui::Color32 {
-        egui::Color32::from_rgb(
-            (c.r * 255.0) as u8,
-            (c.g * 255.0) as u8,
-            (c.b * 255.0) as u8,
-        )
-    }
-
-    pub fn stats_ui(&self, ctx: &egui::Context, sums: &TileParam<usize>, maxes: &TileParam<usize>) {
-        let total: usize = TileKind::ALL.iter().map(|&k| *sums.at(k)).sum();
-
-        egui::Window::new("World stats").show(ctx, |ui| {
-            egui::Grid::new("stats_grid")
-                .striped(true)
-                .num_columns(4)
-                .show(ui, |ui| {
-                    ui.strong("Biome");
-                    ui.strong("Tiles");
-                    ui.strong("Share");
-                    ui.strong("Largest group");
-                    ui.end_row();
-
-                    for kind in TileKind::ALL {
-                        let sum = *sums.at(kind);
-                        let share = if total > 0 {
-                            sum as f32 * 100.0 / total as f32
-                        } else {
-                            0.0
-                        };
-
-                        ui.colored_label(Self::colour32(kind.colour()), format!("{kind:?}"));
-                        ui.label(sum.to_string());
-                        ui.label(format!("{share:.1}%"));
-                        ui.label(maxes.at(kind).to_string());
-                        ui.end_row();
-                    }
-
-                    ui.strong("Total");
-                    ui.strong(total.to_string());
-                    ui.end_row();
-                });
-        });
     }
 
     async fn game_loop(&mut self) {

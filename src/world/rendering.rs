@@ -2,12 +2,9 @@ use std::collections::HashSet;
 
 use super::World;
 use crate::pos::{HexDir, HexPos};
-use crate::terrain_noise::NoiseSeedOffset::Moisture;
 use crate::terrain_noise::TerrainNoises;
 use crate::world::TileKind;
-use bevy_erosion_filter::cpu;
 use macroquad::prelude::*;
-use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 use rayon::prelude::*;
 
 impl World {
@@ -102,7 +99,6 @@ impl World {
                 }
             }
             TileKind::Mountain => {
-                let ridge = noises.ridge.get(pos);
                 let sun = Vec2::new(1.0, 0.0);
                 let grad = noises.ridge.grad(pos, 0.01);
                 let lit = grad.dot(sun);
@@ -110,9 +106,7 @@ impl World {
                 let lit_norm = linearstep(0.0, 0.6, lit as f64);
                 let slope_norm = smoothstep(0.0, 0.05, slope);
                 let snowy_rock = mix(WHITE, base, slope_norm);
-                let lit_snowy_rock = mix(snowy_rock, detail, lit_norm as f64);
-                let g = noises.grain.get(pos);
-                lit_snowy_rock
+                mix(snowy_rock, detail, lit_norm)
             }
             TileKind::Tundra => {
                 if over_th {
@@ -132,18 +126,11 @@ impl World {
                 let g = noises.grain.get(pos);
                 let shift = g;
                 let shifted_pos = pos + 0.2 * Vec2::new(shift as f32, shift as f32);
-                let shifted_n = noise.get(shifted_pos);
                 let moisture = (noise.get(shifted_pos) + 1.0) / 2.0;
                 let bands = 4.0;
                 let cutoff_moisture = (moisture - 0.2).max(0.0) / 0.8;
                 let banded_moisture = (cutoff_moisture * bands).floor() / (bands - 1.0);
                 grain(mix(base, detail, banded_moisture), g * 0.01)
-
-                // if shifted_n > noise.threshold {
-                //     grain(detail, g * 0.01)
-                // } else {
-                //     grain(base, g * 0.01)
-                // }
             }
             TileKind::Taiga => {
                 if over_th {
@@ -204,53 +191,6 @@ impl World {
                 colour,
             );
         }
-    }
-
-    pub fn draw_spline(pts: &[Vec2], colour: Color) {
-        if pts.len() < 2 {
-            return;
-        }
-        let mut p = Vec::with_capacity(pts.len() + 2);
-        p.push(pts[0]);
-        p.extend_from_slice(pts);
-        p.push(*pts.last().unwrap());
-
-        let mut out = Vec::new();
-        for w in p.windows(4) {
-            for i in 0..Self::SPLINE_STEPS {
-                out.push(Self::catmull_rom(
-                    w[0],
-                    w[1],
-                    w[2],
-                    w[3],
-                    i as f32 / Self::SPLINE_STEPS as f32,
-                ));
-            }
-        }
-        out.push(*pts.last().unwrap());
-
-        for pt in out.windows(2) {
-            draw_line(
-                pt[0].x,
-                pt[0].y,
-                pt[1].x,
-                pt[1].y,
-                Self::HIGHLIGHTED_BORDER_THICKNESS,
-                colour,
-            );
-            draw_circle(
-                pt[0].x,
-                pt[0].y,
-                Self::HIGHLIGHTED_BORDER_THICKNESS / 2.0,
-                colour,
-            );
-        }
-    }
-
-    pub fn connecting_point(a: HexPos, b: HexPos) -> Vec2 {
-        let a = a.to_world();
-        let b = b.to_world();
-        (a + b) / 2.0
     }
 
     pub fn connecting_vertices(a: HexPos, b: HexPos) -> (Vec2, Vec2) {
