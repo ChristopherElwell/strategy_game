@@ -130,7 +130,7 @@ impl World {
         self.draw_grid = !self.draw_grid;
     }
 
-    pub fn generate(&mut self, seed: Option<u32>){
+    pub fn generate(&mut self, seed: Option<u32>) {
         self.seed = match seed {
             Some(p) => p,
             None => self.seed,
@@ -158,10 +158,16 @@ impl World {
 
         for idx in 0..n_tiles {
             let pos = self.pos(idx);
-            if self.elevation(noises,pos) < 0.0 {
+            if self.elevation(noises, pos) < 0.0 {
                 continue;
             }
-            if noises.ridge.get(pos.to_world()) > self.params().biome_detail_params.at(TileKind::Mountain).threshold {
+            if noises.ridge.get(pos.to_world())
+                > self
+                    .params()
+                    .biome_detail_params
+                    .at(TileKind::Mountain)
+                    .threshold
+            {
                 self.tiles[idx].kind = TileKind::Mountain;
                 continue;
             }
@@ -211,12 +217,11 @@ impl World {
         ranks
     }
 
-    pub fn elevation(&self, noises : &TerrainNoises, pos: HexPos) -> f64 {
+    pub fn elevation(&self, noises: &TerrainNoises, pos: HexPos) -> f64 {
         self.elevation_from_world(noises, pos.to_world())
     }
 
-
-    pub fn elevation_from_world(&self, noises : &TerrainNoises, world_pos: Vec2) -> f64 {
+    pub fn elevation_from_world(&self, noises: &TerrainNoises, world_pos: Vec2) -> f64 {
         // center of the actual tile layout, in world units
         let x = world_pos.x as f64;
         let y = world_pos.y as f64;
