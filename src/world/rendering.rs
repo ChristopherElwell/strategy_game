@@ -104,16 +104,19 @@ impl World {
                 let lit = grad.dot(sun);
                 let slope = grad.length() as f64;
                 let lit_norm = linearstep(0.0, 0.6, lit as f64);
-                let slope_norm = smoothstep(0.0, 0.05, slope);
+                let slope_norm = smoothstep(0.01, 0.05, slope);
                 let snowy_rock = mix(WHITE, base, slope_norm);
                 mix(snowy_rock, detail, lit_norm)
             }
             TileKind::Tundra => {
-                if over_th {
-                    detail
-                } else {
-                    base
-                }
+                let sun = Vec2::new(1.0, 0.0);
+                let grad = noises.ridge.grad(pos, 0.01);
+                let lit = grad.dot(sun);
+                let slope = grad.length() as f64;
+                let lit_norm = linearstep(0.0, 0.6, lit as f64);
+                let slope_norm = smoothstep(0.1, 0.2, slope);
+                let snowy_rock = mix(WHITE, base, slope_norm);
+                mix(snowy_rock, detail, lit_norm)
             }
             TileKind::Jungle => {
                 if over_th {

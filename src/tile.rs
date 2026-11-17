@@ -58,8 +58,7 @@ impl TileKind {
             TileKind::Desert => Color::from_hex(0xe8cf8a), // warm sand
             TileKind::Plains => Color::from_hex(0x9cc96b), // light meadow green
             TileKind::Forest => Color::from_hex(0x2f7d46), // deep green
-            TileKind::Tundra => Color::from_hex(0xd3e0e2), // pale icy blue-white
-            // TileKind::Mountain => Color::from_hex(0x39413E), // cool granite grey
+            TileKind::Tundra => Color::from_hex(0x55625E), // pale icy blue-white
             TileKind::Mountain => Color::from_hex(0x55625E), // cool granite grey
             TileKind::Jungle => Color::from_hex(0x178f3c), // vivid saturated green
             TileKind::Savanna => Color::from_hex(0xc4b255), // golden dry grass
