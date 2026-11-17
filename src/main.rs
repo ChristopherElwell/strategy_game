@@ -7,14 +7,17 @@ mod terrain_noise;
 mod tile;
 mod world;
 use camera::HexCamera;
-use tile::{TileKind};
+use tile::TileKind;
 use world::World;
+
+use crate::world::GenParams;
 
 struct Game {
     world: World,
     cam: HexCamera,
     ui_hovered: bool,
     seed: u32,
+    gen_params: GenParams,
 }
 
 impl Game {
@@ -26,6 +29,7 @@ impl Game {
             cam: HexCamera::default(),
             ui_hovered: false,
             seed: 0,
+            gen_params: GenParams::default(),
         }
     }
 
@@ -45,8 +49,6 @@ impl Game {
 
     fn render_debug_menu(&mut self) {
         let mut changed = false;
-        let mut params = self.world.params().clone();
-
         egui_macroquad::ui(|ctx| {
             egui::Window::new("World gen")
                 .default_width(520.0)
@@ -61,23 +63,23 @@ impl Game {
                         {
                             let ui = &mut cols[0];
 
-                            changed |= params.elevation_params.ui(ui, "Elevation noise");
-                            changed |= params.ridge_params.ui(ui, "Ridge noise");
-                            changed |= params.moisture_params.ui(ui, "Moisture noise");
-                            changed |= params.temperature_params.ui(ui, "Temperature noise");
-                            changed |= params.warp_params.ui(ui, "Warp noise");
-                            changed |= params.grain_params.ui(ui, "Grain noise");
+                            changed |= self.gen_params.elevation_params.ui(ui, "Elevation noise");
+                            changed |= self.gen_params.ridge_params.ui(ui, "Ridge noise");
+                            changed |= self.gen_params.moisture_params.ui(ui, "Moisture noise");
+                            changed |= self.gen_params.temperature_params.ui(ui, "Temperature noise");
+                            changed |= self.gen_params.warp_params.ui(ui, "Warp noise");
+                            changed |= self.gen_params.grain_params.ui(ui, "Grain noise");
                             ui.separator();
                             egui::CollapsingHeader::new("World Size").show(ui, |ui| {
                                 changed |= ui
                                     .add(
-                                        egui::Slider::new(&mut params.width, 10..=100)
+                                        egui::Slider::new(&mut self.gen_params.width, 10..=100)
                                             .text("Width"),
                                     )
                                     .changed();
                                 changed |= ui
                                     .add(
-                                        egui::Slider::new(&mut params.height, 10..=100)
+                                        egui::Slider::new(&mut self.gen_params.height, 10..=100)
                                             .text("Height"),
                                     )
                                     .changed();
@@ -86,7 +88,7 @@ impl Game {
                             egui::CollapsingHeader::new("Texture").show(ui, |ui| {
                                 changed |= ui
                                     .add(
-                                        egui::Slider::new(&mut params.px_per_w_unit, 2..=128)
+                                        egui::Slider::new(&mut self.gen_params.px_per_w_unit, 2..=128)
                                             .text("Pixels per world unit"),
                                     )
                                     .changed();
@@ -98,7 +100,8 @@ impl Game {
                             let ui = &mut cols[1];
                             egui::ScrollArea::vertical().show(ui, |ui| {
                                 for kind in TileKind::ALL {
-                                    changed |= params
+                                    changed |= self
+                                        .gen_params
                                         .biome_detail_params
                                         .at_mut(kind)
                                         .ui(ui, &kind.to_string());
@@ -111,11 +114,11 @@ impl Game {
 
         if is_key_pressed(KeyCode::Space) {
             self.seed += 1;
-            self.world.set_params(&params);
+            self.world.set_params(&self.gen_params);
             self.world.generate(Some(self.seed));
         }
         if is_key_pressed(KeyCode::Enter) {
-            self.world.set_params(&params);
+            self.world.set_params(&self.gen_params);
             self.world.generate(Some(self.seed));
         }
     }
@@ -131,7 +134,7 @@ impl Game {
 
             set_default_camera();
             self.render_debug_menu();
-            draw_rectangle(10.0, 10.0, 30.0, 30.0, Color::new(0.0,0.0,0.0,0.0));
+            draw_rectangle(10.0, 10.0, 30.0, 30.0, Color::new(0.0, 0.0, 0.0, 0.0));
             egui_macroquad::draw();
 
             next_frame().await
