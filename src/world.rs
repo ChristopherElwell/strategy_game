@@ -189,6 +189,7 @@ impl World {
         {
             self.tiles[*p] = Tile {
                 kind: self.get_biome(Vec3::new(*r as f32, *m as f32, *t as f32)),
+                // kind: TileKind::Desert,
                 group: None,
             };
         }

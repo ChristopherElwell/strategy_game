@@ -5,9 +5,7 @@ use crate::{
 use bevy_erosion_filter::cpu;
 use egui_macroquad::egui;
 use macroquad::prelude::*;
-use noise::{
-    Billow, Fbm, MultiFractal, NoiseFn, Perlin, RidgedMulti, Simplex,
-};
+use noise::{Billow, Fbm, MultiFractal, NoiseFn, Perlin, RidgedMulti, Simplex};
 
 #[derive(Clone)]
 pub enum NoiseMap {
@@ -193,7 +191,7 @@ impl TerrainNoise {
     fn erosion_eval(pos: Vec2, freq: f32, oct: i32, offset: Vec2) -> (f32, f32, f32) {
         let p32 = [pos.x + offset.x, pos.y + offset.y];
         let base = cpu::fbm(p32.into(), freq, oct, 2.0, 0.5);
-        let params = cpu::ErosionFilterParams{
+        let params = cpu::ErosionFilterParams {
             scale: 1.0,
             octaves: 2,
             ..Default::default()

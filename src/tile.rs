@@ -55,7 +55,7 @@ impl TileKind {
     pub fn colour(self) -> Color {
         match self {
             TileKind::Ocean => Color::from_hex(0x0576B3), // calm blue
-            TileKind::Desert => Color::from_hex(0xe8cf8a), // warm sand
+            TileKind::Desert => Color::from_hex(0xBd7A4D), // warm sand
             TileKind::Plains => Color::from_hex(0x9cc96b), // light meadow green
             TileKind::Forest => Color::from_hex(0x2f7d46), // deep green
             TileKind::Tundra => Color::from_hex(0x55625E), // pale icy blue-white
@@ -95,12 +95,12 @@ impl TileKind {
     pub fn default_detail_noise(self) -> NoiseParams {
         match self {
             TileKind::Ocean => NoiseParams::new(NoiseKind::Ridged, 0.5, 0.5, 3, 0.0),
-            TileKind::Desert => NoiseParams::new(NoiseKind::FbmSimplex, 0.30, 0.5, 3, 0.0),
+            TileKind::Desert => NoiseParams::new(NoiseKind::FbmPerlin, 0.20, 0.6, 1, 0.2),
             TileKind::Plains => NoiseParams::new(NoiseKind::FbmSimplex, 0.20, 0.5, 3, 0.0),
-            TileKind::Forest => NoiseParams::new(NoiseKind::FbmSimplex, 0.5, 1.0, 1, 0.0),
+            TileKind::Forest => NoiseParams::new(NoiseKind::FbmSimplex, 0.1, 1.0, 1, 0.0),
             TileKind::Tundra => NoiseParams::new(NoiseKind::FbmSimplex, 0.80, 1.0, 1, 0.0),
             TileKind::Mountain => NoiseParams::new(NoiseKind::Erosion, 0.30, 1.0, 1, 0.15),
-            TileKind::Jungle => NoiseParams::new(NoiseKind::Billow, 0.100, 0.7, 5, 0.0),
+            TileKind::Jungle => NoiseParams::new(NoiseKind::FbmPerlin, 0.3, 0.7, 1, 0.0),
             TileKind::Savanna => NoiseParams::new(NoiseKind::Billow, 0.4, 0.8, 1, 0.6),
             TileKind::Taiga => NoiseParams::new(NoiseKind::FbmSimplex, 0.200, 1.0, 1, 0.0),
         }
