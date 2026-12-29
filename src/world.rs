@@ -5,7 +5,13 @@ use std::{collections::HashSet, vec};
 use macroquad::prelude::*;
 
 use crate::pos::HexPos;
-use crate::terrain_noise::{NoiseKind, NoiseParams, NoiseSeedOffset, TerrainNoise, TerrainNoises};
+use crate::terrain_noise::NoiseSeedOffset;
+use crate::terrain_noise::{
+    BiomeTexture, DesertTexture, ForestTexture, JungleTexture, MountainTexture, NoiseKind,
+    NoiseParams, OceanTexture, PlainsTexture, SavannaTexture, TaigaTexture, TerrainNoise,
+    TerrainNoises, TundraTexture,
+};
+
 use crate::tile::{Tile, TileKind, TileParam};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -14,13 +20,20 @@ pub struct GenParams {
     pub width: usize,
     pub px_per_unit: usize,
 
-    pub biome_detail_params: TileParam<NoiseParams>,
     pub elevation_params: NoiseParams,
     pub ridge_params: NoiseParams,
     pub moisture_params: NoiseParams,
     pub temperature_params: NoiseParams,
     pub warp_params: NoiseParams,
-    pub grain_params: NoiseParams,
+    pub ocean_params: NoiseParams,
+    pub desert_params: NoiseParams,
+    pub forest_params: NoiseParams,
+    pub plains_params: NoiseParams,
+    pub mountain_params: NoiseParams,
+    pub tundra_params: NoiseParams,
+    pub jungle_params: NoiseParams,
+    pub savanna_params: NoiseParams,
+    pub taiga_params: NoiseParams,
 
     pub px_per_w_unit: usize,
     pub blend_radius: f32,
@@ -33,21 +46,24 @@ impl Default for GenParams {
             height: 40,
             width: 40,
             px_per_unit: 64,
-            biome_detail_params: TileKind::ALL
-                .iter()
-                .fold(TileParam::new(NoiseParams::default()), |params, &kind| {
-                    params.with(kind, kind.default_detail_noise())
-                }),
             elevation_params: NoiseParams::new(NoiseKind::FbmPerlin, 0.04, 1.0, 1, 0.0),
             moisture_params: NoiseParams::new(NoiseKind::FbmPerlin, 0.13, 1.0, 2, 0.0),
             ridge_params: NoiseParams::new(NoiseKind::Erosion, 0.1, 0.5, 1, 0.0),
             temperature_params: NoiseParams::new(NoiseKind::Billow, 0.01, 1.0, 2, 0.0),
             warp_params: NoiseParams::new(NoiseKind::Billow, 1.5, 0.4, 2, 0.0),
-            grain_params: NoiseParams::new(NoiseKind::FbmPerlin, 8.0, 1.0, 2, 0.0),
 
             px_per_w_unit: 16,
             blend_radius: 1.1,
             blend_falloff: 2,
+            ocean_params: OceanTexture::default_params(),
+            desert_params: DesertTexture::default_params(),
+            forest_params: ForestTexture::default_params(),
+            plains_params: PlainsTexture::default_params(),
+            mountain_params: MountainTexture::default_params(),
+            tundra_params: TundraTexture::default_params(),
+            jungle_params: JungleTexture::default_params(),
+            savanna_params: SavannaTexture::default_params(),
+            taiga_params: TaigaTexture::default_params(),
         }
     }
 }
@@ -68,6 +84,9 @@ pub struct World {
     island_size: f64,
     island_height: f64,
     island_falloff: f64,
+
+    ocean_th: f64,
+    mountain_th: f64,
 
     groups: Vec<Group>,
 
@@ -158,16 +177,11 @@ impl World {
 
         for idx in 0..n_tiles {
             let pos = self.pos(idx);
-            if self.elevation(noises, pos) < 0.0 {
+            if self.elevation(noises, pos) < self.ocean_th {
+                self.tiles[idx].kind = TileKind::Ocean;
                 continue;
             }
-            if noises.ridge.get(pos.to_world())
-                > self
-                    .params()
-                    .biome_detail_params
-                    .at(TileKind::Mountain)
-                    .threshold
-            {
+            if noises.ridge.get(pos.to_world()) > self.mountain_th {
                 self.tiles[idx].kind = TileKind::Mountain;
                 continue;
             }
@@ -189,7 +203,6 @@ impl World {
         {
             self.tiles[*p] = Tile {
                 kind: self.get_biome(Vec3::new(*r as f32, *m as f32, *t as f32)),
-                // kind: TileKind::Desert,
                 group: None,
             };
         }
@@ -434,6 +447,8 @@ impl Default for World {
             draw_grid: true,
             selected_group: None,
             selected_border: Vec::new(),
+            ocean_th: 0.0,
+            mountain_th: 0.15,
         }
     }
 }

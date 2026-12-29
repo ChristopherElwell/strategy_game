@@ -5,6 +5,7 @@ mod camera;
 mod pos;
 mod terrain_noise;
 mod tile;
+mod utils;
 mod world;
 use camera::HexCamera;
 use tile::TileKind;
@@ -66,46 +67,22 @@ impl Game {
                             changed |= self.gen_params.elevation_params.ui(ui, "Elevation noise");
                             changed |= self.gen_params.ridge_params.ui(ui, "Ridge noise");
                             changed |= self.gen_params.moisture_params.ui(ui, "Moisture noise");
-                            changed |= self.gen_params.temperature_params.ui(ui, "Temperature noise");
+                            changed |= self
+                                .gen_params
+                                .temperature_params
+                                .ui(ui, "Temperature noise");
                             changed |= self.gen_params.warp_params.ui(ui, "Warp noise");
-                            changed |= self.gen_params.grain_params.ui(ui, "Grain noise");
-                            ui.separator();
-                            egui::CollapsingHeader::new("World Size").show(ui, |ui| {
-                                changed |= ui
-                                    .add(
-                                        egui::Slider::new(&mut self.gen_params.width, 10..=100)
-                                            .text("Width"),
-                                    )
-                                    .changed();
-                                changed |= ui
-                                    .add(
-                                        egui::Slider::new(&mut self.gen_params.height, 10..=100)
-                                            .text("Height"),
-                                    )
-                                    .changed();
-                            });
 
                             egui::CollapsingHeader::new("Texture").show(ui, |ui| {
                                 changed |= ui
                                     .add(
-                                        egui::Slider::new(&mut self.gen_params.px_per_w_unit, 2..=128)
-                                            .text("Pixels per world unit"),
+                                        egui::Slider::new(
+                                            &mut self.gen_params.px_per_w_unit,
+                                            2..=128,
+                                        )
+                                        .text("Pixels per world unit"),
                                     )
                                     .changed();
-                            });
-                        }
-
-                        // ---------- RIGHT COLUMN ----------
-                        {
-                            let ui = &mut cols[1];
-                            egui::ScrollArea::vertical().show(ui, |ui| {
-                                for kind in TileKind::ALL {
-                                    changed |= self
-                                        .gen_params
-                                        .biome_detail_params
-                                        .at_mut(kind)
-                                        .ui(ui, &kind.to_string());
-                                }
                             });
                         }
                     });

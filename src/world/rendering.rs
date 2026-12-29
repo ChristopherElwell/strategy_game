@@ -61,122 +61,18 @@ impl World {
         let warped_h = HexPos::from_world(warped_w);
 
         let root_kind = self.at(warped_h).map_or(TileKind::Ocean, |t| t.kind);
-        self.detail_at_world(noises, root_kind, pos)
-    }
-
-    fn detail_at_world(&self, noises: &TerrainNoises, kind: TileKind, pos: Vec2) -> Color {
-        let noise = noises.biome_detail.at(kind);
-        let n = noise.get(pos);
-        let base = kind.colour();
-        let detail = kind.detail_colour();
-        let over_th = noise.threshold(pos);
-        match kind {
-            TileKind::Ocean => {
-                let elevation = self.elevation_from_world(noises, pos);
-                let e_n = n * 0.2 + elevation * 0.8;
-                let e_n_norm = e_n * 0.5 + 0.5;
-                let bright_detail = mix(detail, Color::from_hex(0xA4CCBD), elevation * 0.25 + 0.25);
-                mix(base, bright_detail, e_n_norm)
-            }
-            TileKind::Desert => {
-                let wind = Vec2::new(0.0, 1.0);
-                let gn = noise.grad(pos, 0.0001);
-                let norm = ((n + 1.0) / 2.0) as f32;
-                let grad_norm = gn / 2.0;
-                let t =
-                    pos.dot(wind) * noise.threshold as f32 + (1.0 - noise.threshold as f32) * norm;
-                let grad_t =
-                    wind * noise.threshold as f32 + (1.0 - noise.threshold as f32) * grad_norm;
-                let warp = 0.3;
-                let a = ((noises.biome_detail.at(TileKind::Jungle).get(pos) + 1.0) / 2.0) as f32;
-                let ga = noises.biome_detail.at(TileKind::Jungle).grad(pos, 0.0001);
-                let phase = t / noise.amp as f32 + warp * a;
-                let x = phase.rem_euclid(1.0);
-                let grad_x = grad_t / noise.amp as f32 + (0.5 * warp) * ga;
-
-                let h_dune = if x < 0.5 { 2.0 * x } else { 2.0 * (1.0 - x) };
-                let grad_dune = if x < 0.5 { 2.0 * grad_x } else { -2.0 * grad_x };
-
-                let d = noises.biome_detail.at(TileKind::Forest).get(pos);
-                let gd = noises.biome_detail.at(TileKind::Forest).grad(pos, 0.0001);
-                let u = (d + 1.0) / 2.0;
-                let (m, dm_du) = smoothstep_d(0.2, 0.70, u);
-                let (m, dm_du) = (m as f32, dm_du as f32);
-                let grad_m = gd * 0.5 * dm_du;
-
-                // product rule: h = h_dune * m
-                let h = h_dune * (m * 0.8 + 0.2);
-                let grad_h = grad_dune * (m * 0.8 + 0.2) + 0.8 * grad_m * h_dune;
-                let lit = grad_h.dot(Vec2::new(3.0, 2.0));
-                let r = 3.0;
-                // let lit_norm = smoothstep(-r, r, lit as f64) * 0.4;
-                let lit_norm = if lit > 0.1 { 0.3 } else { 0.0 };
-                let lit_colour = mix(base, TileKind::Mountain.detail_colour(), lit_norm);
-                let g = noises.grain.get(pos);
-                if noises.biome_detail.at(TileKind::Tundra).threshold > 0.0 {
-                    Color::new(h, h, h, 1.0)
-                } else {
-                    grain(lit_colour, g * 0.02)
-                }
-            }
-            TileKind::Forest => {
-                if over_th {
-                    detail
-                } else {
-                    base
-                }
-            }
-            TileKind::Plains => {
-                if over_th {
-                    detail
-                } else {
-                    base
-                }
-            }
-            TileKind::Mountain => {
-                let sun = Vec2::new(1.0, 0.0);
-                let grad = noises.ridge.grad(pos, 0.01);
-                let lit = grad.dot(sun);
-                let slope = grad.length() as f64;
-                let lit_norm = linearstep(0.0, 0.6, lit as f64);
-                let slope_norm = smoothstep(0.01, 0.05, slope);
-                let snowy_rock = mix(WHITE, base, slope_norm);
-                mix(snowy_rock, detail, lit_norm)
-            }
-            TileKind::Tundra => {
-                let sun = Vec2::new(1.0, 0.0);
-                let grad = noises.ridge.grad(pos, 0.01);
-                let lit = grad.dot(sun);
-                let slope = grad.length() as f64;
-                let lit_norm = linearstep(0.0, 0.6, lit as f64);
-                let slope_norm = smoothstep(0.1, 0.2, slope);
-                let snowy_rock = mix(WHITE, base, slope_norm);
-                mix(snowy_rock, detail, lit_norm)
-            }
-            TileKind::Jungle => {
-                if over_th {
-                    detail
-                } else {
-                    base
-                }
-            }
-            TileKind::Savanna => {
-                let g = noises.grain.get(pos);
-                let shift = g;
-                let shifted_pos = pos + 0.2 * Vec2::new(shift as f32, shift as f32);
-                let moisture = (noise.get(shifted_pos) + 1.0) / 2.0;
-                let bands = 4.0;
-                let cutoff_moisture = (moisture - 0.2).max(0.0) / 0.8;
-                let banded_moisture = (cutoff_moisture * bands).floor() / (bands - 1.0);
-                grain(mix(base, detail, banded_moisture), g * 0.01)
-            }
-            TileKind::Taiga => {
-                if over_th {
-                    detail
-                } else {
-                    base
-                }
-            }
+        let elevation = self.elevation_from_world(noises, pos);
+        let pos_3d = Vec3::new(pos.x, pos.y, elevation as f32);
+        match root_kind {
+            TileKind::Ocean => noises.ocean.get(pos_3d),
+            TileKind::Desert => noises.desert.get(pos_3d),
+            TileKind::Forest => noises.forest.get(pos_3d),
+            TileKind::Plains => noises.plains.get(pos_3d),
+            TileKind::Mountain => noises.mountain.get(pos_3d),
+            TileKind::Tundra => noises.tundra.get(pos_3d),
+            TileKind::Jungle => noises.jungle.get(pos_3d),
+            TileKind::Savanna => noises.savanna.get(pos_3d),
+            TileKind::Taiga => noises.taiga.get(pos_3d),
         }
     }
 
@@ -276,32 +172,4 @@ impl World {
         }
         loops
     }
-}
-
-fn mix(a: Color, b: Color, t: f64) -> Color {
-    let t = t.clamp(0.0, 1.0);
-    Color::new(
-        a.r + (b.r - a.r) * t as f32,
-        a.g + (b.g - a.g) * t as f32,
-        a.b + (b.b - a.b) * t as f32,
-        1.0,
-    )
-}
-
-fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-fn smoothstep_d(a: f64, b: f64, x: f64) -> (f64, f64) {
-    let t = linearstep(a, b, x);
-    (smoothstep(a, b, x), 6.0 * t * (1.0 - t) / (b - a))
-}
-
-fn linearstep(a: f64, b: f64, x: f64) -> f64 {
-    ((x - a) / (b - a)).clamp(0.0, 1.0)
-}
-
-fn grain(c: Color, t: f64) -> Color {
-    Color::new(c.r + t as f32, c.g + t as f32, c.b + t as f32, 1.0)
 }

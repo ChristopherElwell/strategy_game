@@ -52,7 +52,7 @@ impl TileKind {
         TileKind::Taiga,
     ];
 
-    pub fn colour(self) -> Color {
+    pub const fn colour(self) -> Color {
         match self {
             TileKind::Ocean => Color::from_hex(0x0576B3), // calm blue
             TileKind::Desert => Color::from_hex(0xBd7A4D), // warm sand
@@ -63,20 +63,6 @@ impl TileKind {
             TileKind::Jungle => Color::from_hex(0x178f3c), // vivid saturated green
             TileKind::Savanna => Color::from_hex(0xc4b255), // golden dry grass
             TileKind::Taiga => Color::from_hex(0x4b7a66), // dark blue-green conifer
-        }
-    }
-
-    pub fn detail_colour(self) -> Color {
-        match self {
-            TileKind::Ocean => Color::from_hex(0x62A78E),
-            TileKind::Desert => Color::from_hex(0xd1b06a),
-            TileKind::Plains => Color::from_hex(0x86b85c),
-            TileKind::Forest => Color::from_hex(0x1f5f38),
-            TileKind::Tundra => Color::from_hex(0xa9b89e),
-            TileKind::Mountain => Color::from_hex(0xFFF3B0),
-            TileKind::Jungle => Color::from_hex(0x0b5e2a),
-            TileKind::Savanna => Color::from_hex(0x6B7A3A),
-            TileKind::Taiga => Color::from_hex(0x365a4a),
         }
     }
 
